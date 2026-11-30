@@ -36,6 +36,10 @@ namespace RhinoAIStudioDock
         private string _lockedSelectionHtml = "";
         private string _editMode = "auto";
         private bool _selectionUpdatePending;
+        // A turn uses a fixed, document-owned MCP listener, never the shared router.
+        private uint _targetDocSerial;
+        private int _targetPort;
+        private string _targetDocName = "";
         private bool _busy;
         private bool _mcpStarted;
         private bool _processingAttachments;
@@ -98,7 +102,7 @@ namespace RhinoAIStudioDock
                 {
                     string value = query.TryGetValue("value", out var v) ? v : "copilot";
 
-                    if (value == "copilot" || value == "codex" || value == "claude")
+                    if (!_busy && (value == "copilot" || value == "codex" || value == "claude"))
                         _provider = value;
 
                     Render();
@@ -107,7 +111,7 @@ namespace RhinoAIStudioDock
                 {
                     string value = query.TryGetValue("value", out var v) ? v : "pro";
 
-                    if (value == "fast" || value == "pro")
+                    if (!_busy && (value == "fast" || value == "pro"))
                         _modelingMode = value;
 
                     Render();
@@ -145,6 +149,7 @@ namespace RhinoAIStudioDock
                 }
                 else if (action == "clear")
                 {
+                    if (_busy) return;
                     _messages.Clear();
 
                     foreach (var attachment in _attachments)
@@ -180,12 +185,63 @@ namespace RhinoAIStudioDock
             return result;
         }
 
+        // McNeel RhinoAI exposes TryGetPortFor(RhinoDoc, out int).
+        // Resolve it from the already loaded MCP plugin to avoid a version-specific
+        // binary dependency. Unknown MCP versions fail closed.
+        private static int GetDocumentPort(RhinoDoc doc)
+        {
+            if (doc == null) return 0;
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var host = assembly.GetType("RhMcp.RhinoMcpHost", false);
+                if (host == null) continue;
+                var method = host.GetMethod("TryGetPortFor",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Static, null,
+                    new[] { typeof(RhinoDoc), typeof(int).MakeByRefType() }, null);
+                if (method == null) continue;
+                object[] args = { doc, 0 };
+                if (method.Invoke(null, args) is bool ok && ok &&
+                    args[1] is int port && port > 0 && port <= 65535)
+                    return port;
+            }
+            return 0;
+        }
+
+        private static bool MultipleRhinoProcesses()
+        {
+            var processes = Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName);
+            try { return processes.Length > 1; }
+            finally { foreach (var process in processes) process.Dispose(); }
+        }
+
+        private void VerifyTargetDocument()
+        {
+            string error = null;
+            RhinoApp.InvokeOnUiThread((Action)(() =>
+            {
+                try
+                {
+                    var doc = RhinoDoc.ActiveDoc;
+                    if (doc == null || doc.RuntimeSerialNumber != _targetDocSerial ||
+                        GetDocumentPort(doc) != _targetPort || _targetPort <= 0)
+                        error = "Target document or MCP listener changed. Request stopped. Reopen the intended file and send again.";
+                }
+                catch (Exception ex) { error = "Cannot verify target document: " + ex.Message; }
+            }));
+            if (error != null) throw new InvalidOperationException(error);
+        }
+
         private void StartMcp(bool addMessage)
         {
             try
             {
-                bool ok = RhinoApp.RunScript("_MCPStart _Enter", false);
-                _mcpStarted = ok;
+                if (_busy) return;
+                var doc = RhinoDoc.ActiveDoc;
+                bool ok = doc != null && (GetDocumentPort(doc) > 0 ||
+                    RhinoApp.RunScript("_MCPStart _Enter", false));
+                _mcpStarted = ok && doc != null && GetDocumentPort(doc) > 0;
+                ok = _mcpStarted;
 
                 if (addMessage)
                 {
@@ -589,6 +645,41 @@ namespace RhinoAIStudioDock
             if (_processingAttachments)
                 return;
 
+            // Resolve before consuming images or sending anything to AI.
+            try
+            {
+                var doc = RhinoDoc.ActiveDoc;
+                if (doc == null) throw new InvalidOperationException("No active Rhino document.");
+                uint serial = doc.RuntimeSerialNumber;
+                if (_provider == "copilot")
+                {
+                    if (GetDocumentPort(doc) <= 0) StartMcp(false);
+                    doc = RhinoDoc.ActiveDoc;
+                    if (doc == null || doc.RuntimeSerialNumber != serial)
+                        throw new InvalidOperationException("The active file changed while connecting MCP.");
+                    int port = GetDocumentPort(doc);
+                    if (port <= 0)
+                        throw new InvalidOperationException("Cannot verify this document's MCP listener. Run MCPStart in this Rhino window, then retry. If it still fails, update Rhino-MCP-Platform. No modelling was sent.");
+                    _targetPort = port;
+                    _mcpStarted = true;
+                }
+                else
+                {
+                    if (MultipleRhinoProcesses())
+                        throw new InvalidOperationException("Multi-window document lock is currently supported for Copilot only. Choose Copilot or close the other Rhino windows.");
+                    _targetPort = 0;
+                    if (!_mcpStarted) StartMcp(false);
+                }
+                _targetDocSerial = serial;
+                _targetDocName = string.IsNullOrWhiteSpace(doc.Name) ? "Untitled" : doc.Name;
+            }
+            catch (Exception ex)
+            {
+                _messages.Add(("assistant", "Rhino AI Studio", "Document lock: " + ex.Message));
+                Render();
+                return;
+            }
+
             SelectionSnapshot selection;
             try { selection = CaptureSelection(true); }
             catch (Exception ex)
@@ -606,6 +697,10 @@ namespace RhinoAIStudioDock
                 return;
             }
             string scopedMessage = ScopeRequest(message, selection, _editMode);
+            scopedMessage += "\n\nTARGET DOCUMENT: " + _targetDocName +
+                "; Rhino process ID: " + Environment.ProcessId + "; document serial: " + _targetDocSerial +
+                ". Work only in the originating file. Never open, close, switch or spawn documents or instances. " +
+                (_provider == "copilot" ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
             _lockedSelectionHtml = selection.Html;
             _busy = true;
 
@@ -624,9 +719,6 @@ namespace RhinoAIStudioDock
             string selectionNote = selection.Count > 0 ? "\n[" + selection.Count + " selected target(s) - " + _editMode + "]" : "";
             _messages.Add(("user", "You", message + selectionNote + attachmentNote));
             Render();
-
-            if (!_mcpStarted)
-                StartMcp(false);
 
             string providerForTurn = _provider;
             _workingStage = _modelingMode == "pro" && providerForTurn == "copilot"
@@ -700,7 +792,7 @@ namespace RhinoAIStudioDock
             sb.AppendLine("You are Rhino AI Studio, connected directly to Rhino 8.");
             sb.AppendLine();
             sb.AppendLine("Rhino is already running and an active document is open.");
-            sb.AppendLine("You have access to an MCP server named rhino.");
+            sb.AppendLine("Use the designated Rhino MCP server (rhino_locked for Copilot; rhino for other providers).");
             sb.AppendLine();
             sb.AppendLine("For modelling, editing, inspection, layers, transforms, Grasshopper,");
             sb.AppendLine("view capture, geometry analysis, selections, or other Rhino operations:");
@@ -1026,11 +1118,26 @@ namespace RhinoAIStudioDock
             string prompt,
             List<string> attachments)
         {
+            VerifyTargetDocument();
+            string directConfig = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                mcpServers = new Dictionary<string, object>
+                {
+                    ["rhino_locked"] = new
+                    {
+                        type = "http",
+                        url = "http://127.0.0.1:" + _targetPort + "/",
+                        tools = new[] { "*" }
+                    }
+                }
+            });
             var args = new List<string>
             {
                 "--session-id", Guid.NewGuid().ToString(),
-                "--enable-mcp-server=rhino",
-                "--allow-tool=rhino",
+                "--additional-mcp-config=" + directConfig,
+                "--disable-mcp-server=rhino",
+                "--enable-mcp-server=rhino_locked",
+                "--allow-tool=rhino_locked",
                 "--no-ask-user",
                 "--no-auto-update",
                 "--stream=off",
@@ -1051,6 +1158,7 @@ namespace RhinoAIStudioDock
             if (combined.Contains("SessionInUseError", StringComparison.OrdinalIgnoreCase) ||
                 combined.Contains("is in use by another Copilot process", StringComparison.OrdinalIgnoreCase))
             {
+                VerifyTargetDocument();
                 args[1] = Guid.NewGuid().ToString();
                 result = RunProcess(copilot, args);
             }
@@ -1474,7 +1582,13 @@ namespace RhinoAIStudioDock
 
         private void Render()
         {
-            string documentName = RhinoDoc.ActiveDoc?.Name;
+            var activeDocument = RhinoDoc.ActiveDoc;
+            string documentName = _busy ? _targetDocName : activeDocument?.Name;
+            int displayedPort = 0;
+            try { displayedPort = _busy ? _targetPort : GetDocumentPort(activeDocument); } catch { }
+            string documentStatus = displayedPort > 0
+                ? "Direct document connection | PID " + Environment.ProcessId + " | Port " + displayedPort
+                : "Document connection not verified";
 
             if (string.IsNullOrWhiteSpace(documentName))
                 documentName = "Untitled";
@@ -1551,6 +1665,7 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
       <div style='min-width:0'>
         <div class='brand'>Rhino AI Studio</div>
         <div class='model'>Active model: __DOCUMENT__</div>
+        <div class='model'>__DOC_LOCK_STATUS__</div>
       </div>
     </div>
 
@@ -1643,13 +1758,14 @@ window.addEventListener('load',function(){
 
             html = html
                 .Replace("__DOCUMENT__", Escape(documentName))
+                .Replace("__DOC_LOCK_STATUS__", Escape(documentStatus))
                 .Replace("__COPILOT_SELECTED__", _provider == "copilot" ? "selected" : "")
                 .Replace("__CODEX_SELECTED__", _provider == "codex" ? "selected" : "")
                 .Replace("__CLAUDE_SELECTED__", _provider == "claude" ? "selected" : "")
                 .Replace("__FAST_SELECTED__", _modelingMode == "fast" ? "selected" : "")
                 .Replace("__PRO_SELECTED__", _modelingMode == "pro" ? "selected" : "")
-                .Replace("__MCP_CLASS__", _mcpStarted ? "on" : "off")
-                .Replace("__MCP_TEXT__", _mcpStarted ? "Rhino MCP connected" : "Rhino MCP available")
+                .Replace("__MCP_CLASS__", displayedPort > 0 ? "on" : "off")
+                .Replace("__MCP_TEXT__", displayedPort > 0 ? "Document MCP ready" : "Connect MCP")
                 .Replace("__PROVIDER_CLASS__", providerStateClass)
                 .Replace("__PROVIDER_TEXT__", Escape(providerStateText))
                 .Replace("__MESSAGES__", BuildMessagesHtml())
