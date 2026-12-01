@@ -651,7 +651,7 @@ namespace RhinoAIStudioDock
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null) throw new InvalidOperationException("No active Rhino document.");
                 uint serial = doc.RuntimeSerialNumber;
-                if (_provider == "copilot")
+                if (_provider == "copilot" || _provider == "codex")
                 {
                     if (GetDocumentPort(doc) <= 0) StartMcp(false);
                     doc = RhinoDoc.ActiveDoc;
@@ -666,7 +666,7 @@ namespace RhinoAIStudioDock
                 else
                 {
                     if (MultipleRhinoProcesses())
-                        throw new InvalidOperationException("Multi-window document lock is currently supported for Copilot only. Choose Copilot or close the other Rhino windows.");
+                        throw new InvalidOperationException("Multi-window document lock is currently supported for Copilot and Codex. Choose one of these or close the other Rhino windows.");
                     _targetPort = 0;
                     if (!_mcpStarted) StartMcp(false);
                 }
@@ -700,7 +700,7 @@ namespace RhinoAIStudioDock
             scopedMessage += "\n\nTARGET DOCUMENT: " + _targetDocName +
                 "; Rhino process ID: " + Environment.ProcessId + "; document serial: " + _targetDocSerial +
                 ". Work only in the originating file. Never open, close, switch or spawn documents or instances. " +
-                (_provider == "copilot" ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
+                ((_provider == "copilot" || _provider == "codex") ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
             _lockedSelectionHtml = selection.Html;
             _busy = true;
 
@@ -721,7 +721,7 @@ namespace RhinoAIStudioDock
             Render();
 
             string providerForTurn = _provider;
-            _workingStage = _modelingMode == "pro" && providerForTurn == "copilot"
+            _workingStage = _modelingMode == "pro" && (providerForTurn == "copilot" || providerForTurn == "codex")
                 ? "Analysing..."
                 : "Working...";
             Render();
@@ -771,13 +771,19 @@ namespace RhinoAIStudioDock
             if (provider == "copilot")
             {
                 if (_modelingMode == "pro")
-                    return RunCopilotPro(userMessage, attachments);
+                    return RunProWorkflow(userMessage, attachments, (prompt, images) => ExecuteCopilot(RequireExecutable("copilot"), prompt, images));
 
                 return RunCopilot(userMessage, attachments);
             }
 
             if (provider == "codex")
-                return RunCodex(userMessage, attachments);
+            {
+                string codex = RequireExecutable("codex");
+                if (_modelingMode == "pro")
+                    return RunProWorkflow(userMessage, attachments,
+                        (prompt, images) => ExecuteCodex(codex, prompt, images));
+                return ExecuteCodex(codex, BuildPrompt(userMessage, attachments), attachments);
+            }
 
             if (provider == "claude")
                 return RunClaude(userMessage, attachments);
@@ -792,7 +798,7 @@ namespace RhinoAIStudioDock
             sb.AppendLine("You are Rhino AI Studio, connected directly to Rhino 8.");
             sb.AppendLine();
             sb.AppendLine("Rhino is already running and an active document is open.");
-            sb.AppendLine("Use the designated Rhino MCP server (rhino_locked for Copilot; rhino for other providers).");
+            sb.AppendLine("Use the designated Rhino MCP server (rhino_locked for Copilot and Codex; rhino for Claude).");
             sb.AppendLine();
             sb.AppendLine("For modelling, editing, inspection, layers, transforms, Grasshopper,");
             sb.AppendLine("view capture, geometry analysis, selections, or other Rhino operations:");
@@ -1057,16 +1063,12 @@ namespace RhinoAIStudioDock
             return sb.ToString();
         }
 
-        private string RunCopilotPro(string userMessage, List<string> attachments)
+        private string RunProWorkflow(string userMessage, List<string> attachments,
+            Func<string, List<string>, string> execute)
         {
-            string copilot = FindExecutable("copilot");
-
-            if (string.IsNullOrWhiteSpace(copilot))
-                throw new Exception("GitHub Copilot CLI not found.");
 
             SetWorkingStage("Pass 1/4 · Analysing...");
-            string plan = ExecuteCopilot(
-                copilot,
+            string plan = execute(
                 BuildProAnalysisPrompt(userMessage, attachments),
                 attachments
             );
@@ -1075,15 +1077,13 @@ namespace RhinoAIStudioDock
                 throw new Exception("Pro Modeling analysis pass returned no plan.");
 
             SetWorkingStage("Pass 2/4 · Building...");
-            string buildResult = ExecuteCopilot(
-                copilot,
+            string buildResult = execute(
                 BuildProBuildPrompt(userMessage, attachments, plan),
                 attachments
             );
 
             SetWorkingStage("Pass 3/4 · Inspecting...");
-            string qaReport = ExecuteCopilot(
-                copilot,
+            string qaReport = execute(
                 BuildProInspectPrompt(
                     userMessage,
                     attachments,
@@ -1094,8 +1094,7 @@ namespace RhinoAIStudioDock
             );
 
             SetWorkingStage("Pass 4/4 · Repairing...");
-            string finalResult = ExecuteCopilot(
-                copilot,
+            string finalResult = execute(
                 BuildProRepairPrompt(
                     userMessage,
                     attachments,
@@ -1185,99 +1184,63 @@ namespace RhinoAIStudioDock
             );
         }
 
-        private string RunCodex(string userMessage, List<string> attachments)
+        private static string RequireExecutable(string name)
         {
-            string codex = FindExecutable("codex");
+            string executable = FindExecutable(name);
+            if (string.IsNullOrWhiteSpace(executable))
+                throw new InvalidOperationException(name == "codex"
+                    ? "Codex not found. Install the approved OpenAI VS Code extension and sign in with ChatGPT."
+                    : "GitHub Copilot CLI not found.");
+            return executable;
+        }
 
-            if (string.IsNullOrWhiteSpace(codex))
-                throw new Exception(
-                    "ChatGPT is not configured in the dock yet. Install Codex CLI and sign in with your ChatGPT account."
-                );
+        private string ExecuteCodex(string codex, string prompt, List<string> attachments)
+        {
+            VerifyTargetDocument();
+            string outputPath = Path.Combine(Path.GetTempPath(),
+                "rhino_ai_studio_codex_" + Guid.NewGuid().ToString("N") + ".txt");
 
-            string router = FindRhinoMcpRouter();
-
-            if (string.IsNullOrWhiteSpace(router))
-                throw new Exception("Rhino MCP router not found.");
-
-            EnsureCodexMcp(codex, router);
-
-            string prompt = BuildPrompt(userMessage, attachments);
-
-            string outputPath = Path.Combine(
-                Path.GetTempPath(),
-                "rhino_ai_studio_codex_" + Guid.NewGuid().ToString("N") + ".txt"
-            );
-
+            // Per-invocation configuration: keep VS Code's saved settings and sign-in
+            // unchanged. Disable the shared Rhino router; require the pinned listener.
             var args = new List<string>
             {
                 "exec",
-                "--skip-git-repo-check"
+                "--skip-git-repo-check",
+                "-c", "mcp_servers.rhino.enabled=false",
+                "-c", "mcp_servers.rhino_locked={url=\"http://127.0.0.1:" + _targetPort +
+                    "/\",enabled=true,required=true,startup_timeout_sec=30,tool_timeout_sec=300}"
             };
-
             foreach (string image in attachments)
             {
                 args.Add("--image");
                 args.Add(image);
             }
-
             args.Add("--output-last-message");
             args.Add(outputPath);
-            args.Add(prompt);
-
-            var result = RunProcess(codex, args);
-
-            if (result.exitCode != 0)
-                throw new Exception(
-                    string.IsNullOrWhiteSpace(result.error) ? result.output : result.error
-                );
-
+            args.Add("-");
             try
             {
+                string scopedPrompt = "Use only the rhino_locked MCP server for this Rhino task. " +
+                    "Do not use shell commands to control Rhino, launch or switch Rhino documents, " +
+                    "or use other MCP servers. If rhino_locked is unavailable or an approval is required, " +
+                    "stop and report the issue. Keep all security and approval settings intact.\n\n" + prompt;
+                var result = RunProcess(codex, args, scopedPrompt);
+                if (result.exitCode != 0)
+                    throw new InvalidOperationException(
+                        "Codex CLI failed (exit " + result.exitCode + "). " +
+                        (string.IsNullOrWhiteSpace(result.error) ? result.output : result.error));
                 if (File.Exists(outputPath))
                 {
                     string final = File.ReadAllText(outputPath);
-
-                    if (!string.IsNullOrWhiteSpace(final))
-                        return final.Trim();
+                    if (!string.IsNullOrWhiteSpace(final)) return final.Trim();
                 }
+                if (!string.IsNullOrWhiteSpace(result.output)) return result.output.Trim();
+                throw new InvalidOperationException("Codex returned no final response. Inspect Rhino before retrying.");
             }
             finally
             {
-                try
-                {
-                    if (File.Exists(outputPath))
-                        File.Delete(outputPath);
-                }
-                catch { }
+                try { if (File.Exists(outputPath)) File.Delete(outputPath); } catch { }
             }
-
-            return (result.output ?? "").Trim();
-        }
-
-        private void EnsureCodexMcp(string codex, string router)
-        {
-            var get = RunProcess(codex, new List<string>
-            {
-                "mcp",
-                "get",
-                "rhino",
-                "--json"
-            });
-
-            if (get.exitCode == 0)
-                return;
-
-            var add = RunProcess(codex, new List<string>
-            {
-                "mcp",
-                "add",
-                "rhino",
-                "--",
-                router
-            });
-
-            if (add.exitCode != 0)
-                throw new Exception("Could not configure Rhino MCP for ChatGPT.");
         }
 
         private string RunClaude(string userMessage, List<string> attachments)
@@ -1405,6 +1368,35 @@ namespace RhinoAIStudioDock
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
+            // The official VS Code extension ships its own Codex CLI.
+            // Discover it at runtime so extension upgrades do not break a hardcoded path.
+            if (baseName.Equals("codex", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string root in new[] {
+                    Path.Combine(home, ".vscode", "extensions"),
+                    Path.Combine(home, ".vscode-insiders", "extensions") })
+                {
+                    try
+                    {
+                        if (!Directory.Exists(root)) continue;
+                        var dirs = Directory.GetDirectories(root, "openai.chatgpt-*")
+                            .OrderByDescending(d => Directory.GetLastWriteTimeUtc(d));
+                        foreach (string dir in dirs)
+                        {
+                            string bin = Path.Combine(dir, "bin");
+                            if (!Directory.Exists(bin)) continue;
+                            string exe = Path.Combine(bin, "windows-x86_64", "codex.exe");
+                            if (File.Exists(exe)) return exe;
+                            string bundled = Directory.EnumerateFiles(bin, "codex.exe",
+                                SearchOption.AllDirectories).FirstOrDefault();
+                            if (!string.IsNullOrWhiteSpace(bundled)) return bundled;
+                        }
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+
             string[] candidates =
             {
                 Path.Combine(appData, "npm", baseName + ".cmd"),
@@ -1420,12 +1412,13 @@ namespace RhinoAIStudioDock
                 )
             };
 
-            return candidates.FirstOrDefault(File.Exists);
+            return candidates.FirstOrDefault(p => File.Exists(p) &&
+                (baseName == "copilot" || !Path.GetFileName(p).Equals("copilot.exe", StringComparison.OrdinalIgnoreCase)));
         }
 
         private static (int exitCode, string output, string error) RunProcess(
             string executable,
-            List<string> arguments)
+            List<string> arguments, string input = null)
         {
             bool isCmd =
                 executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
@@ -1439,6 +1432,9 @@ namespace RhinoAIStudioDock
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                RedirectStandardInput = input != null,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
                 CreateNoWindow = true,
                 WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
             };
@@ -1458,10 +1454,16 @@ namespace RhinoAIStudioDock
             if (process == null)
                 throw new Exception("Could not start AI process.");
 
-            string output = process.StandardOutput.ReadToEnd();
-            string error = process.StandardError.ReadToEnd();
-
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            if (input != null)
+            {
+                process.StandardInput.Write(input);
+                process.StandardInput.Close();
+            }
             process.WaitForExit();
+            string output = outputTask.GetAwaiter().GetResult();
+            string error = errorTask.GetAwaiter().GetResult();
 
             return (process.ExitCode, output, error);
         }
@@ -1672,7 +1674,7 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
     <div class='providerrow'>
       <select onchange='setProvider(this.value)'>
         <option value='copilot' __COPILOT_SELECTED__>GitHub Copilot</option>
-        <option value='codex' __CODEX_SELECTED__>ChatGPT</option>
+        <option value='codex' __CODEX_SELECTED__>ChatGPT (Codex)</option>
         <option value='claude' __CLAUDE_SELECTED__>Claude</option>
       </select>
 
