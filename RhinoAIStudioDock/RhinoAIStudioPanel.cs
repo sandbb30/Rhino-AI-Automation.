@@ -193,7 +193,10 @@ namespace RhinoAIStudioDock
             if (doc == null) return 0;
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                var host = assembly.GetType("RhMcp.RhinoMcpHost", false);
+                // RhinoAI plugin-v0.4.0 uses Rhino.AI.RhinoAIHost.
+                // Earlier/development builds use RhMcp.RhinoMcpHost.
+                var host = assembly.GetType("Rhino.AI.RhinoAIHost", false) ??
+                           assembly.GetType("RhMcp.RhinoMcpHost", false);
                 if (host == null) continue;
                 var method = host.GetMethod("TryGetPortFor",
                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
@@ -238,17 +241,22 @@ namespace RhinoAIStudioDock
             {
                 if (_busy) return;
                 var doc = RhinoDoc.ActiveDoc;
-                bool ok = doc != null && (GetDocumentPort(doc) > 0 ||
-                    RhinoApp.RunScript("_MCPStart _Enter", false));
-                _mcpStarted = ok && doc != null && GetDocumentPort(doc) > 0;
-                ok = _mcpStarted;
+                if (doc == null)
+                    throw new InvalidOperationException("No active Rhino document.");
+                uint serial = doc.RuntimeSerialNumber;
+                if (GetDocumentPort(doc) <= 0)
+                    RhinoApp.RunScript("_MCPStart _Enter", false);
+                var current = RhinoDoc.ActiveDoc;
+                int port = current != null && current.RuntimeSerialNumber == serial
+                    ? GetDocumentPort(current) : 0;
+                bool ok = _mcpStarted = port > 0;
 
                 if (addMessage)
                 {
                     _messages.Add((
                         "assistant",
                         "Rhino AI Studio",
-                        ok ? "Rhino MCP connected." : "Could not start Rhino MCP."
+                        ok ? "Rhino MCP connected to this document on localhost:" + port + "." : "Could not verify the MCP listener for this document. Run MCPStart or MCPStatus and retry. No unverified routing will be used."
                     ));
                 }
             }
@@ -659,7 +667,7 @@ namespace RhinoAIStudioDock
                         throw new InvalidOperationException("The active file changed while connecting MCP.");
                     int port = GetDocumentPort(doc);
                     if (port <= 0)
-                        throw new InvalidOperationException("Cannot verify this document's MCP listener. Run MCPStart in this Rhino window, then retry. If it still fails, update Rhino-MCP-Platform. No modelling was sent.");
+                        throw new InvalidOperationException("Cannot verify this document's MCP listener. Run MCPStart in this Rhino window, then retry. If it still fails, check RhinoAI with MCPStatus. No modelling was sent.");
                     _targetPort = port;
                     _mcpStarted = true;
                 }
@@ -1125,7 +1133,7 @@ namespace RhinoAIStudioDock
                     ["rhino_locked"] = new
                     {
                         type = "http",
-                        url = "http://127.0.0.1:" + _targetPort + "/",
+                        url = "http://localhost:" + _targetPort + "/",
                         tools = new[] { "*" }
                     }
                 }
@@ -1207,7 +1215,7 @@ namespace RhinoAIStudioDock
                 "exec",
                 "--skip-git-repo-check",
                 "-c", "mcp_servers.rhino.enabled=false",
-                "-c", "mcp_servers.rhino_locked={url=\"http://127.0.0.1:" + _targetPort +
+                "-c", "mcp_servers.rhino_locked={url=\"http://localhost:" + _targetPort +
                     "/\",enabled=true,required=true,startup_timeout_sec=30,tool_timeout_sec=300}"
             };
             foreach (string image in attachments)
