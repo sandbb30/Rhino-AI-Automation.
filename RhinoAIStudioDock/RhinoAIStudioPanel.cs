@@ -1447,6 +1447,11 @@ namespace RhinoAIStudioDock
                 WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
             };
 
+            // Codex expects UTF-8 on stdin, regardless of Windows console code page.
+            // Use UTF-8 without BOM for prompts, including Unicode dimensions and symbols.
+            if (input != null)
+                psi.StandardInputEncoding = new UTF8Encoding(false, true);
+
             if (isCmd)
             {
                 psi.ArgumentList.Add("/d");
