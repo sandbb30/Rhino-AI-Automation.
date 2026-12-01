@@ -1205,15 +1205,19 @@ namespace RhinoAIStudioDock
         private string ExecuteCodex(string codex, string prompt, List<string> attachments)
         {
             VerifyTargetDocument();
-            string outputPath = Path.Combine(Path.GetTempPath(),
-                "rhino_ai_studio_codex_" + Guid.NewGuid().ToString("N") + ".txt");
+            string workspace = Path.Combine(Path.GetTempPath(),
+                "rhino_ai_studio_codex_" + Guid.NewGuid().ToString("N"));
+            string outputPath = Path.Combine(workspace, "response.txt");
 
+            // Automatic review keeps the workspace-write sandbox and reviews eligible approvals.
             // Per-invocation configuration: keep VS Code's saved settings and sign-in
             // unchanged. Disable the shared Rhino router; require the pinned listener.
             var args = new List<string>
             {
                 "exec",
+                "--approve-for-me",
                 "--skip-git-repo-check",
+                "--cd", workspace,
                 "-c", "mcp_servers.rhino.enabled=false",
                 "-c", "mcp_servers.rhino_locked={url=\"http://localhost:" + _targetPort +
                     "/\",enabled=true,required=true,startup_timeout_sec=30,tool_timeout_sec=300}"
@@ -1228,10 +1232,12 @@ namespace RhinoAIStudioDock
             args.Add("-");
             try
             {
+                Directory.CreateDirectory(workspace);
                 string scopedPrompt = "Use only the rhino_locked MCP server for this Rhino task. " +
                     "Do not use shell commands to control Rhino, launch or switch Rhino documents, " +
-                    "or use other MCP servers. If rhino_locked is unavailable or an approval is required, " +
-                    "stop and report the issue. Keep all security and approval settings intact.\n\n" + prompt;
+                    "or use other MCP servers. Allow Codex's built-in automatic reviewer to decide eligible approval requests. " +
+                    "If rhino_locked is unavailable or approval is denied or unavailable, stop and report the issue. " +
+                    "Do not bypass the sandbox, reviewer, organization policies or other security restrictions.\n\n" + prompt;
                 var result = RunProcess(codex, args, scopedPrompt);
                 if (result.exitCode != 0)
                     throw new InvalidOperationException(
@@ -1248,6 +1254,7 @@ namespace RhinoAIStudioDock
             finally
             {
                 try { if (File.Exists(outputPath)) File.Delete(outputPath); } catch { }
+                try { if (Directory.Exists(workspace)) Directory.Delete(workspace, false); } catch { }
             }
         }
 
