@@ -22,13 +22,13 @@ namespace RhinoAIStudioDock
                 Panels.RegisterPanel(
                     this,
                     typeof(RhinoAIStudioPanel),
-                    "Rhino AI Studio",
+                    "MAI-X",
                     (Assembly)null,
                     null,
                     PanelType.System
                 );
 
-                RhinoApp.WriteLine("Rhino AI Studio dock registered.");
+                RhinoApp.WriteLine("MAI-X dock registered.");
                 return LoadReturnCode.Success;
             }
             catch (Exception ex)

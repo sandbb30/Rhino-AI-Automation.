@@ -1,10 +1,10 @@
-name: Build Rhino AI Studio Dock
+name: Build MAI-X
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - rhino-ai-studio-real-dock
+      - mai-x-v1
 
 jobs:
   build:
@@ -28,5 +28,5 @@ jobs:
       - name: Upload RHP
         uses: actions/upload-artifact@v4
         with:
-          name: RhinoAIStudioDock
-          path: RhinoAIStudioDock/bin/Release/net8.0/RhinoAIStudioDock.rhp
+          name: MAIX
+          path: RhinoAIStudioDock/bin/Release/net8.0/MAIX.rhp

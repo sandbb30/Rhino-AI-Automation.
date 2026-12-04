@@ -6,7 +6,7 @@ namespace RhinoAIStudioDock
 {
     public sealed class RhinoAIStudioDockCommand : Command
     {
-        public override string EnglishName => "RhinoAIStudioDock";
+        public override string EnglishName => "MAIX";
 
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {

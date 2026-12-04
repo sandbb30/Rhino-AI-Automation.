@@ -13,11 +13,11 @@ using Rhino.UI;
 
 namespace RhinoAIStudioDock
 {
-    [System.Runtime.InteropServices.Guid("D53A6A3D-6DB2-45F5-903F-3A0E1E9180A6")]
+    [System.Runtime.InteropServices.Guid("5B3AF836-97F2-4A9A-BB74-682B04C83983")]
     public sealed class RhinoAIStudioPanel : Panel, IPanel
     {
         public static Guid PanelId => typeof(RhinoAIStudioPanel).GUID;
-        public string Title { get; } = "Rhino AI Studio";
+        public string Title { get; } = "MAI-X";
 
         private sealed class ImageAttachment
         {
@@ -45,6 +45,8 @@ namespace RhinoAIStudioDock
         private bool _processingAttachments;
         private string _provider = "copilot";
         private string _modelingMode = "pro";
+        private string _workflowMode = "model";
+        private string _draft = "";
         private string _workingStage = "";
 
         private const int MaxAttachments = 4;
@@ -57,7 +59,7 @@ namespace RhinoAIStudioDock
         {
             _messages.Add((
                 "assistant",
-                "Rhino AI Studio",
+                "MAI-X",
                 "Ready. Choose an AI, attach a reference image if needed, then tell me what to create or modify."
             ));
 
@@ -82,7 +84,14 @@ namespace RhinoAIStudioDock
 
             Eto.Forms.Application.Instance.AsyncInvoke(() =>
             {
-                if (action == "send")
+                if (query.TryGetValue("draft", out var draft) && !_busy) _draft = draft;
+                if (action == "workflow")
+                {
+                    if (!_busy && query.TryGetValue("value", out var workflow) && IsWorkflow(workflow))
+                        _workflowMode = workflow;
+                    Render();
+                }
+                else if (action == "send")
                 {
                     string message = query.TryGetValue("message", out var m) ? m.Trim() : "";
 
@@ -90,6 +99,9 @@ namespace RhinoAIStudioDock
                     {
                         string mode = query.TryGetValue("edit", out var edit) ? edit : "auto";
                         _editMode = mode == "modify" || mode == "detail" || mode == "replace" ? mode : "auto";
+                        if (query.TryGetValue("workflow", out var requestedWorkflow) && IsWorkflow(requestedWorkflow))
+                            _workflowMode = requestedWorkflow;
+                        _draft = message;
                         SendMessage(message);
                     }
                 }
@@ -151,12 +163,13 @@ namespace RhinoAIStudioDock
                 {
                     if (_busy) return;
                     _messages.Clear();
+                    _draft = "";
 
                     foreach (var attachment in _attachments)
                         CleanupAttachment(attachment);
 
                     _attachments.Clear();
-                    _messages.Add(("assistant", "Rhino AI Studio", "New conversation started."));
+                    _messages.Add(("assistant", "MAI-X", "New conversation started."));
                     Render();
                 }
             });
@@ -255,7 +268,7 @@ namespace RhinoAIStudioDock
                 {
                     _messages.Add((
                         "assistant",
-                        "Rhino AI Studio",
+                        "MAI-X",
                         ok ? "Rhino MCP connected to this document on localhost:" + port + "." : "Could not verify the MCP listener for this document. Run MCPStart or MCPStatus and retry. No unverified routing will be used."
                     ));
                 }
@@ -265,7 +278,7 @@ namespace RhinoAIStudioDock
                 _mcpStarted = false;
 
                 if (addMessage)
-                    _messages.Add(("assistant", "Rhino AI Studio", "MCP error: " + ex.Message));
+                    _messages.Add(("assistant", "MAI-X", "MCP error: " + ex.Message));
             }
         }
 
@@ -280,7 +293,7 @@ namespace RhinoAIStudioDock
                 {
                     _messages.Add((
                         "assistant",
-                        "Rhino AI Studio",
+                        "MAI-X",
                         $"You can attach up to {MaxAttachments} images per message."
                     ));
                     Render();
@@ -366,7 +379,7 @@ namespace RhinoAIStudioDock
                         {
                             _messages.Add((
                                 "assistant",
-                                "Rhino AI Studio",
+                                "MAI-X",
                                 "Attachment processing failed."
                             ));
                             Render();
@@ -388,7 +401,7 @@ namespace RhinoAIStudioDock
                         {
                             _messages.Add((
                                 "assistant",
-                                "Rhino AI Studio",
+                                "MAI-X",
                                 error
                             ));
                         }
@@ -400,7 +413,7 @@ namespace RhinoAIStudioDock
             catch (Exception ex)
             {
                 _processingAttachments = false;
-                _messages.Add(("assistant", "Rhino AI Studio", "Attachment error: " + ex.Message));
+                _messages.Add(("assistant", "MAI-X", "Attachment error: " + ex.Message));
                 Render();
             }
         }
@@ -683,7 +696,7 @@ namespace RhinoAIStudioDock
             }
             catch (Exception ex)
             {
-                _messages.Add(("assistant", "Rhino AI Studio", "Document lock: " + ex.Message));
+                _messages.Add(("assistant", "MAI-X", "Document lock: " + ex.Message));
                 Render();
                 return;
             }
@@ -692,25 +705,33 @@ namespace RhinoAIStudioDock
             try { selection = CaptureSelection(true); }
             catch (Exception ex)
             {
-                _messages.Add(("assistant", "Rhino AI Studio", "Cannot read the Rhino selection. Reselect and retry: " + ex.Message));
+                _messages.Add(("assistant", "MAI-X", "Cannot read the Rhino selection. Reselect and retry: " + ex.Message));
                 Render();
                 return;
             }
             if (selection.Count > 50 || (selection.HasSubObjects && _editMode == "replace"))
             {
-                _messages.Add(("assistant", "Rhino AI Studio", selection.Count > 50 ?
+                _messages.Add(("assistant", "MAI-X", selection.Count > 50 ?
                     "Select 50 or fewer objects for a focused edit." :
                     "Replace mode requires whole objects. Select the whole object or use Modify/Add Detail."));
                 Render();
                 return;
             }
+            if (_workflowMode == "image" && _attachments.Count == 0)
+            {
+                _messages.Add(("assistant", "MAI-X", "Attach a reference image first, then describe the geometry or dimensions you want."));
+                Render();
+                return;
+            }
             string scopedMessage = ScopeRequest(message, selection, _editMode);
+            scopedMessage = WorkflowInstructions(_workflowMode) + "\n\n" + scopedMessage;
             scopedMessage += "\n\nTARGET DOCUMENT: " + _targetDocName +
                 "; Rhino process ID: " + Environment.ProcessId + "; document serial: " + _targetDocSerial +
                 ". Work only in the originating file. Never open, close, switch or spawn documents or instances. " +
                 ((_provider == "copilot" || _provider == "codex") ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
             _lockedSelectionHtml = selection.Html;
             _busy = true;
+            _draft = "";
 
             var attachmentsForTurn = _attachments.ToList();
             _attachments.Clear();
@@ -725,11 +746,11 @@ namespace RhinoAIStudioDock
                 : "";
 
             string selectionNote = selection.Count > 0 ? "\n[" + selection.Count + " selected target(s) - " + _editMode + "]" : "";
-            _messages.Add(("user", "You", message + selectionNote + attachmentNote));
+            _messages.Add(("user", "You", "[" + WorkflowLabel(_workflowMode) + "] " + message + selectionNote + attachmentNote));
             Render();
 
             string providerForTurn = _provider;
-            _workingStage = _modelingMode == "pro" && (providerForTurn == "copilot" || providerForTurn == "codex")
+            _workingStage = UseProWorkflow() && (providerForTurn == "copilot" || providerForTurn == "codex")
                 ? "Analysing..."
                 : "Working...";
             Render();
@@ -774,11 +795,31 @@ namespace RhinoAIStudioDock
             }
         }
 
+        private static bool IsWorkflow(string value) =>
+            value == "model" || value == "organize" || value == "edit" || value == "analyze" || value == "image";
+
+        private static string WorkflowLabel(string value) => value switch
+        {
+            "organize" => "Organize", "edit" => "Edit", "analyze" => "Analyze", "image" => "Image", _ => "Model"
+        };
+
+        private bool UseProWorkflow() => _modelingMode == "pro" &&
+            (_workflowMode == "model" || _workflowMode == "edit" || _workflowMode == "image");
+
+        private static string WorkflowInstructions(string mode) => mode switch
+        {
+            "organize" => "WORKFLOW: ORGANIZE. Manage layers, groups, object names and materials only as requested. Inspect first. Preserve geometry, positions and unrelated attributes. Report duplicates without deleting them unless explicitly requested. Do not purge or reorganize unrelated objects.",
+            "edit" => "WORKFLOW: EDIT. Identify exact selected or explicitly named objects before editing. Prefer non-destructive targeted modifications. Preserve unrelated geometry, location, topology and attributes. If no target can be identified, ask the user to select it. Inspect the result and report the actual changes.",
+            "analyze" => "WORKFLOW: ANALYZE (READ-ONLY). Only inspect and report. Do not create, edit, delete, move, select, rename, repair, transform, change layers or otherwise mutate the document. Check relevant dimensions, tolerances, valid geometry, naked edges, overlaps and potential clashes with available read-only inspection tools. Report measured findings and limitations; propose fixes but never execute them. Do not claim checks not performed.",
+            "image" => "WORKFLOW: IMAGE TO 3D. Examine attached images carefully, distinguish visible facts from inferred dimensions, reconstruct primary form before details, preserve the reference's proportions, build editable Rhino geometry, then compare and inspect. Do not merely describe the image when the user requests a model.",
+            _ => "WORKFLOW: MODEL. Create requested geometry using appropriate Rhino curves, surfaces, Breps, solids or SubD. Plan dimensions and connections first. Preserve unrelated objects and verify geometry quality."
+        };
+
         private string RunProvider(string provider, string userMessage, List<string> attachments)
         {
             if (provider == "copilot")
             {
-                if (_modelingMode == "pro")
+                if (UseProWorkflow())
                     return RunProWorkflow(userMessage, attachments, (prompt, images) => ExecuteCopilot(RequireExecutable("copilot"), prompt, images));
 
                 return RunCopilot(userMessage, attachments);
@@ -787,7 +828,7 @@ namespace RhinoAIStudioDock
             if (provider == "codex")
             {
                 string codex = RequireExecutable("codex");
-                if (_modelingMode == "pro")
+                if (UseProWorkflow())
                     return RunProWorkflow(userMessage, attachments,
                         (prompt, images) => ExecuteCodex(codex, prompt, images));
                 return ExecuteCodex(codex, BuildPrompt(userMessage, attachments), attachments);
@@ -803,7 +844,7 @@ namespace RhinoAIStudioDock
         {
             var sb = new StringBuilder();
 
-            sb.AppendLine("You are Rhino AI Studio, connected directly to Rhino 8.");
+            sb.AppendLine("You are MAI-X, connected directly to Rhino 8.");
             sb.AppendLine();
             sb.AppendLine("Rhino is already running and an active document is open.");
             sb.AppendLine("Use the designated Rhino MCP server (rhino_locked for Copilot and Codex; rhino for Claude).");
@@ -820,7 +861,7 @@ namespace RhinoAIStudioDock
             sb.AppendLine("If a reference image is attached, inspect it and use it as visual guidance.");
             sb.AppendLine();
 
-            if (_modelingMode == "pro")
+            if (UseProWorkflow())
             {
                 sb.AppendLine("PRO MODELING MODE IS ON.");
                 sb.AppendLine("Do not jump directly to a few primitive boxes and stop.");
@@ -843,12 +884,11 @@ namespace RhinoAIStudioDock
             }
             else
             {
-                sb.AppendLine("FAST MODELING MODE IS ON.");
-                sb.AppendLine("Prioritize speed and the main architectural form, but still keep geometry valid and connected.");
+                sb.AppendLine(_workflowMode == "analyze" ? "Inspection only: no document modifications or repair pass." : _workflowMode == "organize" ? "Organization only: keep existing geometry unchanged." : "Fast modeling: prioritize speed while keeping geometry valid and connected.");
             }
 
             sb.AppendLine();
-            sb.AppendLine("After finishing, briefly explain what you created or changed.");
+            sb.AppendLine(_workflowMode == "analyze" ? "Report inspection findings only. Do not modify geometry." : "After finishing, briefly explain what you created or changed.");
 
             if (attachments.Count > 0)
             {
@@ -887,7 +927,7 @@ namespace RhinoAIStudioDock
         {
             var sb = new StringBuilder();
 
-            sb.AppendLine("You are the ANALYSIS PLANNER for Rhino AI Studio.");
+            sb.AppendLine("You are the ANALYSIS PLANNER for MAI-X.");
             sb.AppendLine("This is PASS 1 of 4: ANALYSE ONLY.");
             sb.AppendLine();
             sb.AppendLine("Do NOT create, delete, move, transform, trim, join or modify Rhino geometry in this pass.");
@@ -931,7 +971,7 @@ namespace RhinoAIStudioDock
         {
             var sb = new StringBuilder();
 
-            sb.AppendLine("You are the BUILD MODELLER for Rhino AI Studio.");
+            sb.AppendLine("You are the BUILD MODELLER for MAI-X.");
             sb.AppendLine("This is PASS 2 of 4: BUILD.");
             sb.AppendLine();
             sb.AppendLine("USE RHINO MCP TOOLS DIRECTLY and work in the CURRENT ACTIVE RHINO DOCUMENT.");
@@ -978,7 +1018,7 @@ namespace RhinoAIStudioDock
         {
             var sb = new StringBuilder();
 
-            sb.AppendLine("You are the GEOMETRY QA INSPECTOR for Rhino AI Studio.");
+            sb.AppendLine("You are the GEOMETRY QA INSPECTOR for MAI-X.");
             sb.AppendLine("This is PASS 3 of 4: INSPECT ONLY.");
             sb.AppendLine();
             sb.AppendLine("Do NOT modify Rhino geometry in this pass.");
@@ -1030,7 +1070,7 @@ namespace RhinoAIStudioDock
         {
             var sb = new StringBuilder();
 
-            sb.AppendLine("You are the SENIOR RHINO REPAIR MODELLER for Rhino AI Studio.");
+            sb.AppendLine("You are the SENIOR RHINO REPAIR MODELLER for MAI-X.");
             sb.AppendLine("This is PASS 4 of 4: REPAIR AND REFINE.");
             sb.AppendLine();
             sb.AppendLine("USE RHINO MCP TOOLS DIRECTLY in the CURRENT ACTIVE RHINO DOCUMENT.");
@@ -1677,15 +1717,54 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
 .attach{border:0;background:#f1effc;color:#5d43cf;border-radius:7px;padding:7px 9px;font-size:10px;font-weight:600;cursor:pointer}
 .send{margin-left:auto;border:0;background:#6549df;color:#fff;border-radius:8px;padding:7px 14px;font-size:10px;font-weight:650;cursor:pointer}
 .send:disabled{opacity:.5;cursor:default}
+
+:root{--bg:#e9ecf5;--ink:#18243e;--muted:#65748c;--card:#f4f6fb;--shadow:5px 6px 13px #cbd0df,-5px -5px 13px #fff;--blue:linear-gradient(135deg,#43b5ef,#315cf4 55%,#7643ed)}
+html,body{background:var(--bg);color:var(--ink);font-size:12px}
+.app{min-width:240px;height:100%}
+.top{background:transparent;border:0;padding:14px 12px 9px}
+.brandrow{gap:11px;min-height:47px}
+.logo{width:56px;height:46px;flex:0 0 56px;border-radius:15px;background:var(--card);box-shadow:var(--shadow);color:#8192d4;padding:8px}
+.logo svg{width:100%;height:100%}
+.brand{font-size:20px;font-weight:750;letter-spacing:-.6px}
+.model{font-size:9px;color:var(--muted)}
+.providerrow{gap:9px;margin-top:15px}
+select,.small{background:var(--card);border:0;border-radius:12px;box-shadow:var(--shadow);color:var(--ink);font-size:11px}
+select{min-width:0;height:36px}
+.small{padding:8px 10px}
+.workflowrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:15px 0 10px}
+.modebtn{min-width:0;min-height:62px;padding:8px 1px;border:0;border-radius:13px;background:var(--card);box-shadow:var(--shadow);color:#33425f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:9px}
+.modebtn svg{width:21px;height:21px}
+.modebtn.active{color:white;background:var(--blue);box-shadow:3px 6px 12px #9eaff0}
+.modebtn:disabled{opacity:.65;cursor:default}
+.moderow{margin:12px 0 8px}
+.moderow select{height:28px;font-size:10px}
+.status{gap:7px;margin-top:10px}.pill{font-size:9px;background:var(--card);box-shadow:2px 2px 6px #d0d5e3,-2px -2px 6px white}
+.pill.on,.pill.ready{color:#198047}.pill.on:before,.pill.ready:before{content:'● ';color:#22bc65}
+.chat{margin:7px 12px 10px;padding:13px 11px;min-height:45px;background:#f4f6fb;border-radius:17px;box-shadow:inset 3px 4px 9px #dce0eb,inset -3px -3px 9px white}
+.row{margin-bottom:10px}.bubble{max-width:96%;background:#f8f9fc;border-radius:13px;font-size:12px;box-shadow:3px 4px 8px #dde1ed;padding:10px 11px;line-height:1.55}
+.user .bubble{background:#e8edff;border:0}.name{color:#334264;font-size:10px}
+.selection,.attachments{border:0;background:transparent;padding:5px 12px 8px}.selhead{color:#5366ad}
+.selhead select{box-shadow:none;background:#f5f6fb}
+#selectionInfo{max-height:85px}
+.attachcard{background:var(--card);border:0;box-shadow:2px 3px 6px #cbd0df;border-radius:10px}
+.composer{background:transparent;border:0;padding:8px 12px 15px}
+.box{background:var(--card);border:0;border-radius:17px;box-shadow:var(--shadow);padding:10px}
+textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color:#8190a7}
+.attach{background:#f3f5fa;color:#365bd4;border-radius:10px;box-shadow:2px 3px 8px #cbd0df,-2px -2px 6px white;padding:9px}
+.send{background:var(--blue);border-radius:12px;font-size:12px;padding:9px 17px;box-shadow:2px 4px 9px #9aace5}
+.hint{display:none}
+@media(min-width:385px){.hint{display:inline}.modebtn{font-size:11px;min-height:68px}}
+@media(max-width:285px){.workflowrow{gap:4px}.modebtn{font-size:8px}.top{padding:10px 7px}.chat{margin:7px}}
+
 </style>
 </head>
 <body>
 <div class='app'>
   <div class='top'>
     <div class='brandrow'>
-      <div class='logo'>AI</div>
+      <div class='logo'><svg viewBox='0 0 100 38' aria-hidden='true'><path fill='currentColor' d='M0.00,36.71 L1.06,37.76 L2.71,37.29 L13.06,29.18 L24.35,21.06 L33.88,15.65 L38.47,14.12 L41.18,14.00 L44.47,15.41 L47.18,18.00 L49.53,21.53 L55.29,32.24 L58.47,35.53 L60.71,36.47 L62.00,36.35 L64.12,34.82 L72.24,23.65 L74.12,21.76 L77.06,19.88 L78.94,19.29 L81.29,19.29 L89.41,21.29 L94.24,21.53 L98.24,20.35 L99.65,19.29 L99.88,18.35 L99.06,17.41 L95.65,18.12 L93.41,18.00 L92.00,17.41 L88.94,14.71 L84.71,8.71 L82.71,6.71 L80.35,5.53 L78.35,5.53 L76.12,6.59 L73.76,8.94 L67.53,19.29 L65.29,22.24 L63.18,23.65 L61.18,23.65 L59.53,22.71 L57.29,19.88 L52.71,7.76 L50.00,2.82 L47.06,0.47 L45.29,0.00 L42.82,0.12 L40.24,0.94 L36.47,3.06 L28.00,9.65 L1.06,34.94 Z'/></svg></div>
       <div style='min-width:0'>
-        <div class='brand'>Rhino AI Studio</div>
+        <div class='brand'>MAI-X</div>
         <div class='model'>Active model: __DOCUMENT__</div>
         <div class='model'>__DOC_LOCK_STATUS__</div>
       </div>
@@ -1701,6 +1780,13 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
       <button class='small' onclick='newChat()'>New chat</button>
     </div>
 
+    <div class='workflowrow'>
+      <button type='button' class='modebtn __WORK_MODEL__' __WORK_DISABLED__ onclick="setWorkflow('model')" title='Create geometry"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 2 22 7.5v9L12 22 2 16.5v-9L12 2Zm0 20V12M2 7.5 12 12l10-4.5'/></svg><span>Model</span></button>
+      <button type='button' class='modebtn __WORK_ORGANIZE__' __WORK_DISABLED__ onclick="setWorkflow('organize')" title='Layers, names and groups"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5'/></svg><span>Organize</span></button>
+      <button type='button' class='modebtn __WORK_EDIT__' __WORK_DISABLED__ onclick="setWorkflow('edit')" title='Modify selected geometry"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='m4 18 7-10 8 5 2-9'/><circle cx='4' cy='18' r='2'/><circle cx='11' cy='8' r='2'/><circle cx='19' cy='13' r='2'/><circle cx='21' cy='4' r='2'/></svg><span>Edit</span></button>
+      <button type='button' class='modebtn __WORK_ANALYZE__' __WORK_DISABLED__ onclick="setWorkflow('analyze')" title='Inspect without a repair pass"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='10' cy='10' r='7'/><path d='m15 15 6 6'/></svg><span>Analyze</span></button>
+      <button type='button' class='modebtn __WORK_IMAGE__' __WORK_DISABLED__ onclick="setWorkflow('image')" title='Model from an image"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8' cy='8' r='2'/><path d='m3 17 6-6 5 5 3-3 4 4'/></svg><span>Image</span></button>
+    </div>
     <div class='moderow'>
       <span class='modelabel'>Modeling</span>
       <select onchange='setMode(this.value)'>
@@ -1734,7 +1820,7 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
 
   <div class='composer'>
     <div class='box'>
-      <textarea id='p' placeholder='Describe what you want to create, modify or analyse...'></textarea>
+      <textarea id='p' __WORK_DISABLED__ placeholder='__PLACEHOLDER__'>__DRAFT__</textarea>
       <div class='bottom'>
         <button class='attach' onclick='attachImage()'>＋ Image</button>
         <span class='hint'>Enter to send · Shift+Enter for new line</span>
@@ -1745,7 +1831,8 @@ textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px
 </div>
 
 <script>
-function nav(url){window.location.href=url;}
+function nav(url){var p=document.getElementById('p');window.location.href=url+(url.indexOf('?')>=0?'&':'?')+'draft='+encodeURIComponent(p?p.value:'');}
+function setWorkflow(v){nav('rhinoai://workflow?value='+encodeURIComponent(v));}
 function setProvider(v){nav('rhinoai://provider?value='+encodeURIComponent(v));}
 function setMode(v){nav('rhinoai://mode?value='+encodeURIComponent(v));}
 function setEditMode(v){nav('rhinoai://editmode?value='+encodeURIComponent(v));}
@@ -1759,7 +1846,7 @@ function sendMessage(){
   var t=(p.value||'').trim();
   if(!t)return;
   var edit=document.getElementById('editMode');
-  nav('rhinoai://send?message='+encodeURIComponent(t)+'&edit='+encodeURIComponent(edit?edit.value:'auto'));
+  nav('rhinoai://send?message='+encodeURIComponent(t)+'&edit='+encodeURIComponent(edit?edit.value:'auto')+'&workflow=__WORKFLOW__');
 }
 document.addEventListener('keydown',function(e){
   if(e.target && e.target.id==='p' && e.key==='Enter' && !e.shiftKey){
@@ -1779,6 +1866,15 @@ window.addEventListener('load',function(){
 """;
 
             html = html
+                .Replace("__WORK_MODEL__", _workflowMode == "model" ? "active" : "")
+                .Replace("__WORK_ORGANIZE__", _workflowMode == "organize" ? "active" : "")
+                .Replace("__WORK_EDIT__", _workflowMode == "edit" ? "active" : "")
+                .Replace("__WORK_ANALYZE__", _workflowMode == "analyze" ? "active" : "")
+                .Replace("__WORK_IMAGE__", _workflowMode == "image" ? "active" : "")
+                .Replace("__WORKFLOW__", _workflowMode)
+                .Replace("__WORK_DISABLED__", _busy ? "disabled" : "")
+                .Replace("__DRAFT__", Escape(_draft))
+                .Replace("__PLACEHOLDER__", _workflowMode switch { "organize" => "Tell MAI-X how to organize your model...", "edit" => "Select objects and describe the change...", "analyze" => "What should MAI-X inspect?", "image" => "Attach an image and describe the model...", _ => "What would you like to create?" })
                 .Replace("__DOCUMENT__", Escape(documentName))
                 .Replace("__DOC_LOCK_STATUS__", Escape(documentStatus))
                 .Replace("__COPILOT_SELECTED__", _provider == "copilot" ? "selected" : "")
