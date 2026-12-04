@@ -1564,8 +1564,9 @@ namespace RhinoAIStudioDock
 
                 return
                     "<div class='row " + cls + "'>" +
+                    "<div class='avatar'>" + (m.role == "user" ? "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='7' r='4'/><path d='M4 21v-2a8 8 0 0 1 16 0v2'/></svg>" : "<svg viewBox='0 0 100 38' aria-hidden='true'><path fill='currentColor' d='M0.00,36.71 L1.06,37.76 L2.71,37.29 L13.06,29.18 L24.35,21.06 L33.88,15.65 L38.47,14.12 L41.18,14.00 L44.47,15.41 L47.18,18.00 L49.53,21.53 L55.29,32.24 L58.47,35.53 L60.71,36.47 L62.00,36.35 L64.12,34.82 L72.24,23.65 L74.12,21.76 L77.06,19.88 L78.94,19.29 L81.29,19.29 L89.41,21.29 L94.24,21.53 L98.24,20.35 L99.65,19.29 L99.88,18.35 L99.06,17.41 L95.65,18.12 L93.41,18.00 L92.00,17.41 L88.94,14.71 L84.71,8.71 L82.71,6.71 L80.35,5.53 L78.35,5.53 L76.12,6.59 L73.76,8.94 L67.53,19.29 L65.29,22.24 L63.18,23.65 L61.18,23.65 L59.53,22.71 L57.29,19.88 L52.71,7.76 L50.00,2.82 L47.06,0.47 L45.29,0.00 L42.82,0.12 L40.24,0.94 L36.47,3.06 L28.00,9.65 L1.06,34.94 Z'/></svg>") + "</div>" +
                     "<div class='bubble'>" +
-                    "<div class='name'>" + Escape(m.name) + "</div>" +
+                    "<div class='name'>" + (m.role == "user" ? "You" : "MAI-X") + "</div>" +
                     Escape(m.text).Replace("\n", "<br>") +
                     "</div></div>";
             }));
@@ -1668,93 +1669,81 @@ namespace RhinoAIStudioDock
 <head>
 <meta charset='utf-8'>
 <style>
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;font-family:Segoe UI,Arial,sans-serif;background:#fbfbfc;color:#202124}
-button,select,textarea{font-family:inherit}
-.app{height:100%;display:flex;flex-direction:column}
-.top{padding:13px 12px 11px;border-bottom:1px solid #e8e8eb;background:#fff}
-.brandrow{display:flex;align-items:center;gap:8px}
-.logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#6c50e8,#9679ff);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700}
-.brand{font-size:14px;font-weight:700}
-.model{font-size:9px;color:#777;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.providerrow{display:flex;gap:7px;margin-top:11px}
-.moderow{display:flex;gap:7px;margin-top:7px;align-items:center}
-.modelabel{font-size:9px;color:#777;min-width:48px}
-select{flex:1;height:34px;border:1px solid #dddde3;border-radius:8px;background:#fff;padding:0 9px;font-size:10px;outline:none}
-.small{border:1px solid #e4e4e8;background:#f6f6f8;border-radius:8px;padding:7px 9px;font-size:9px;cursor:pointer}
-.status{margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.pill{font-size:9px;padding:5px 8px;border-radius:14px}
-.on,.ready{background:#e8f7ec;color:#19763a}
-.off{background:#f1f1f3;color:#666}
-.setup{background:#fff2dc;color:#8b5b00}
-.chat{flex:1;overflow:auto;padding:13px 11px}
-.row{display:flex;margin-bottom:12px}
-.row.user{justify-content:flex-end}
-.bubble{max-width:90%;padding:9px 10px;border-radius:11px;background:#f0f1f3;font-size:11px;line-height:1.5;word-break:break-word}
-.user .bubble{background:#eeeaff;border:1px solid #e2dbff}
-.name{font-size:9px;color:#777;font-weight:650;margin-bottom:4px}
-.attachments{border-top:1px solid #ececf0;background:#fff;padding:8px 10px 7px}
-.attachhead{display:flex;align-items:center;justify-content:space-between;font-size:9px;color:#666;margin-bottom:6px}
-.clearattach{border:0;background:transparent;color:#6c50e8;font-size:9px;cursor:pointer}
-.attachlist{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px}
-.attachcard{position:relative;flex:0 0 82px;border:1px solid #e3e3e8;border-radius:8px;background:#fafafa;padding:4px}
-.thumb{width:72px;height:52px;object-fit:cover;border-radius:5px;display:block;background:#eee}
-.fallback{display:flex;align-items:center;justify-content:center;font-size:9px;color:#777}
-.attachname{font-size:8px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.remove{position:absolute;top:1px;right:1px;width:18px;height:18px;border:0;border-radius:9px;background:rgba(30,30,30,.72);color:#fff;font-size:13px;line-height:16px;cursor:pointer}
-.selection{padding:8px 10px;background:#f8f7ff;border-top:1px solid #e7e3f7}
-.selhead{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:9px;font-weight:700;color:#5d43cf}
-.selhead select{flex:0 1 105px;height:25px;font-size:9px;padding:0 4px}
-.selcount{font-size:10px;color:#19763a;margin:5px 0 2px;font-weight:600}
-.selitem{display:flex;flex-direction:column;font-size:10px;line-height:1.3;margin-top:4px;overflow-wrap:anywhere}
-.selitem span,.selnone{font-size:9px;color:#666}
-#selectionInfo{max-height:115px;overflow:auto}
-.composer{padding:10px;border-top:1px solid #e7e7ea;background:#fff}
-.box{border:1px solid #7257e8;border-radius:11px;padding:7px;background:#fff;box-shadow:0 0 0 2px rgba(114,87,232,.06)}
-textarea{width:100%;height:72px;resize:none;border:0;outline:none;font-size:11px;line-height:1.45;background:transparent;color:#222}
-.bottom{display:flex;align-items:center;gap:6px;margin-top:5px}
-.hint{font-size:8px;color:#999}
-.attach{border:0;background:#f1effc;color:#5d43cf;border-radius:7px;padding:7px 9px;font-size:10px;font-weight:600;cursor:pointer}
-.send{margin-left:auto;border:0;background:#6549df;color:#fff;border-radius:8px;padding:7px 14px;font-size:10px;font-weight:650;cursor:pointer}
-.send:disabled{opacity:.5;cursor:default}
 
-:root{--bg:#e9ecf5;--ink:#18243e;--muted:#65748c;--card:#f4f6fb;--shadow:5px 6px 13px #cbd0df,-5px -5px 13px #fff;--blue:linear-gradient(135deg,#43b5ef,#315cf4 55%,#7643ed)}
-html,body{background:var(--bg);color:var(--ink);font-size:12px}
-.app{min-width:240px;height:100%}
-.top{background:transparent;border:0;padding:14px 12px 9px}
-.brandrow{gap:11px;min-height:47px}
-.logo{width:56px;height:46px;flex:0 0 56px;border-radius:15px;background:var(--card);box-shadow:var(--shadow);color:#8192d4;padding:8px}
-.logo svg{width:100%;height:100%}
-.brand{font-size:20px;font-weight:750;letter-spacing:-.6px}
-.model{font-size:9px;color:var(--muted)}
-.providerrow{gap:9px;margin-top:15px}
-select,.small{background:var(--card);border:0;border-radius:12px;box-shadow:var(--shadow);color:var(--ink);font-size:11px}
-select{min-width:0;height:36px}
-.small{padding:8px 10px}
-.workflowrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:15px 0 10px}
-.modebtn{min-width:0;min-height:62px;padding:8px 1px;border:0;border-radius:13px;background:var(--card);box-shadow:var(--shadow);color:#33425f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:9px}
-.modebtn svg{width:21px;height:21px}
-.modebtn.active{color:white;background:var(--blue);box-shadow:3px 6px 12px #9eaff0}
-.modebtn:disabled{opacity:.65;cursor:default}
-.moderow{margin:12px 0 8px}
-.moderow select{height:28px;font-size:10px}
-.status{gap:7px;margin-top:10px}.pill{font-size:9px;background:var(--card);box-shadow:2px 2px 6px #d0d5e3,-2px -2px 6px white}
-.pill.on,.pill.ready{color:#198047}.pill.on:before,.pill.ready:before{content:'● ';color:#22bc65}
-.chat{margin:7px 12px 10px;padding:13px 11px;min-height:45px;background:#f4f6fb;border-radius:17px;box-shadow:inset 3px 4px 9px #dce0eb,inset -3px -3px 9px white}
-.row{margin-bottom:10px}.bubble{max-width:96%;background:#f8f9fc;border-radius:13px;font-size:12px;box-shadow:3px 4px 8px #dde1ed;padding:10px 11px;line-height:1.55}
-.user .bubble{background:#e8edff;border:0}.name{color:#334264;font-size:10px}
-.selection,.attachments{border:0;background:transparent;padding:5px 12px 8px}.selhead{color:#5366ad}
-.selhead select{box-shadow:none;background:#f5f6fb}
-#selectionInfo{max-height:85px}
-.attachcard{background:var(--card);border:0;box-shadow:2px 3px 6px #cbd0df;border-radius:10px}
-.composer{background:transparent;border:0;padding:8px 12px 15px}
-.box{background:var(--card);border:0;border-radius:17px;box-shadow:var(--shadow);padding:10px}
-textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color:#8190a7}
-.attach{background:#f3f5fa;color:#365bd4;border-radius:10px;box-shadow:2px 3px 8px #cbd0df,-2px -2px 6px white;padding:9px}
-.send{background:var(--blue);border-radius:12px;font-size:12px;padding:9px 17px;box-shadow:2px 4px 9px #9aace5}
-.hint{display:none}
-@media(min-width:385px){.hint{display:inline}.modebtn{font-size:11px;min-height:68px}}
-@media(max-width:285px){.workflowrow{gap:4px}.modebtn{font-size:8px}.top{padding:10px 7px}.chat{margin:7px}}
+*{box-sizing:border-box}
+:root{--bg:#e9e7f6;--ink:#292844;--muted:#8985ac;--accent:#9b96db;--light:#f7f6ff;--shade:#d1cde9;--card:linear-gradient(145deg,#f8f7ff,#ebe9f8);--active:linear-gradient(145deg,#b9c2f7,#9995e5 70%,#9287db);--raised:5px 7px 13px rgba(108,101,166,.19),-3px -4px 10px rgba(255,255,255,.76);--edge:1px solid rgba(255,255,255,.65)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px 'Segoe UI',Arial,sans-serif;overflow:hidden}
+button,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}button:disabled{cursor:default;opacity:.52}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #9994da;outline-offset:2px}
+[hidden]{display:none!important}
+.app{height:100%;min-width:220px;display:flex;flex-direction:column;background:linear-gradient(145deg,#efedfb 0%,#e4e1f4 100%);padding:12px 13px 13px;gap:13px}
+.top{flex:none;display:flex;flex-direction:column;gap:13px}
+.brandrow{display:flex;align-items:center;gap:13px;min-height:62px}
+.logo,.avatar,.iconbtn{display:flex;align-items:center;justify-content:center;background:var(--card);border:var(--edge);box-shadow:var(--raised);color:var(--accent)}
+.logo{height:64px;width:64px;flex:0 0 64px;border-radius:20px;padding:8px}
+.logo svg{width:100%;height:auto}
+.brand{font-size:26px;letter-spacing:-.9px;font-weight:700;white-space:nowrap}
+.headeractions{display:flex;gap:9px;align-items:center;justify-content:flex-end;margin-left:auto}
+.iconbtn{height:36px;width:36px;flex:0 0 36px;border-radius:13px;padding:8px;color:#575477}
+.iconbtn svg{width:100%;height:100%}
+.iconbtn.home{color:#9992df}
+.providerrow{display:flex;align-items:stretch;gap:12px}
+select,.small,.mcpbadge{min-width:0;background:var(--card);border:var(--edge);border-radius:25px;box-shadow:var(--raised);padding:8px 12px;outline:none;font-size:12px}
+.providerrow select{flex:1;font-weight:650;height:42px}
+.mcpbadge{display:flex;align-items:center;gap:8px;font-size:11px;white-space:nowrap}
+.dot{width:9px;height:9px;flex:none;border-radius:50%;background:#a9a4c1}
+.on .dot{background:#82cf95}.ready{color:#37864e}.setup{color:#856c42}
+.workflowrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.modebtn{min-width:0;min-height:69px;border:var(--edge);border-radius:17px;background:var(--card);box-shadow:var(--raised);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:10px;padding:8px 2px;color:#454261}
+.modebtn svg{width:25px;height:25px}
+.modebtn.active{background:var(--active);color:white;border-color:#e0ddfb;box-shadow:4px 8px 14px rgba(124,116,194,.34),-2px -3px 8px rgba(255,255,255,.65)}
+.detailsbox{background:rgba(249,248,255,.56);border:var(--edge);border-radius:14px;padding:10px}
+.model{font-size:10px;color:var(--muted);overflow-wrap:anywhere;line-height:1.5}
+.moderow{display:flex;gap:8px;align-items:center}.modelabel{font-size:11px;color:#6f6a94}.moderow select{flex:1;border-radius:12px}
+.status{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:9px}.pill{font-size:10px}.small{border-radius:11px;font-size:10px}
+.chat{flex:1;min-height:60px;overflow:auto;border:var(--edge);border-radius:20px;background:linear-gradient(145deg,#f8f7ff,#eeecfa);box-shadow:var(--raised);padding:13px 10px;scrollbar-width:thin;scrollbar-color:#cfcae9 transparent}
+.row{display:flex;gap:9px;align-items:flex-start;margin-bottom:13px}
+.avatar{width:33px;height:33px;flex:0 0 33px;border-radius:12px;padding:6px;box-shadow:3px 4px 8px #d7d3ea,-2px -2px 7px #fff}
+.avatar svg{width:100%;height:auto}
+.bubble{flex:1;min-width:0;padding:10px 12px;border-radius:14px;background:linear-gradient(145deg,#f8f7ff,#eeecf9);border:1px solid rgba(255,255,255,.5);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.user .bubble{background:#e9e6f7}
+.name{font-size:12px;font-weight:700;margin-bottom:4px;color:#292844}
+.contextrow{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;flex:none}
+.attachments{flex:1;min-width:0}.attachhead{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--muted);margin-bottom:5px}
+.clearattach{border:0;background:transparent;color:#7770ba;font-size:10px}
+.attachlist{display:flex;gap:7px;overflow:auto;padding:3px 4px 9px}
+.attachcard{display:flex;align-items:center;gap:6px;flex:0 0 auto;max-width:180px;padding:5px 7px;background:var(--card);border:var(--edge);box-shadow:3px 4px 8px rgba(108,101,166,.16);border-radius:24px}
+.thumb{width:39px;height:29px;border-radius:6px;object-fit:cover;background:#dcd9ee}
+.fallback{display:flex;align-items:center;justify-content:center;font-size:8px}
+.attachname{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100px}
+.remove{background:transparent;border:0;padding:0 2px;font-size:17px;color:#625e85}
+.selection{flex:1;min-width:130px;border-radius:18px;background:var(--card);border:var(--edge);box-shadow:var(--raised);padding:7px 9px}
+.selhead{display:flex;gap:7px;align-items:center;justify-content:space-between}
+.selectiontoggle{display:flex;align-items:center;gap:6px;background:transparent;border:0;padding:0;font-size:11px;font-weight:600}
+.selectiontoggle svg{height:18px;width:18px;color:#9992db}
+.selhead select{display:none;max-width:100px;height:25px;padding:2px 6px;border-radius:8px;box-shadow:none;font-size:10px}
+.selection.expanded .selhead select{display:block}
+#selectionInfo{max-height:32px;overflow:hidden}
+.selection.expanded #selectionInfo{max-height:120px;overflow:auto}
+.selcount,.selnone{color:#716b98;font-size:10px;line-height:1.35;margin:3px 0}
+.selitem{display:none}.selection.expanded .selitem{display:flex;flex-direction:column;font-size:10px;margin:4px 0;overflow-wrap:anywhere}
+.selitem span{color:var(--muted)}
+.plus{font-size:24px;color:#6d679b;line-height:1}
+.composer{flex:none}
+.box{border:var(--edge);border-radius:21px;background:linear-gradient(145deg,#f7f6ff,#eae7f8);box-shadow:var(--raised);padding:12px}
+.inputrow{display:flex;gap:8px;align-items:flex-start}
+.spark{width:20px;color:#a39ce3;flex:none;padding-top:4px}.spark svg{width:20px;height:20px}
+textarea{flex:1;min-width:0;height:58px;resize:none;border:0;background:transparent;outline:none;padding:5px 0;line-height:1.5;color:var(--ink);font-size:13px}
+textarea::placeholder{color:#9590b6}
+.bottom{display:flex;align-items:center;gap:8px;margin-top:9px}
+.send{display:flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;border:var(--edge);background:var(--active);color:white;border-radius:22px;box-shadow:4px 6px 11px rgba(115,109,184,.28);padding:9px 17px;min-height:37px;font-weight:600;max-width:62%}
+.send svg{width:18px;height:18px;flex:none}
+.send span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:480px){.app{padding:18px;gap:16px}.top{gap:17px}.logo{width:80px;height:80px;flex-basis:80px;border-radius:24px}.brand{font-size:29px}.iconbtn{width:43px;height:43px;flex-basis:43px;border-radius:15px}.modebtn{height:84px;font-size:12px;border-radius:21px}.modebtn svg{width:29px;height:29px}.providerrow select{height:46px;font-size:14px}.mcpbadge{font-size:12px}.chat{padding:18px 13px}.avatar{width:40px;height:40px;flex-basis:40px}.bubble{font-size:14px;padding:12px 14px}.name{font-size:14px}.inputrow textarea{height:75px;font-size:15px}}
+@media(max-width:390px){.app{padding:9px;gap:10px}.top{gap:10px}.logo{height:48px;width:48px;flex-basis:48px;border-radius:15px}.brand{font-size:21px}.brandrow{gap:7px;min-height:48px}.headeractions{gap:4px}.headeractions .iconbtn{height:29px;width:29px;flex-basis:29px;padding:6px;border-radius:10px}.workflowrow{gap:5px}.modebtn{min-height:58px;font-size:9px;border-radius:12px}.modebtn svg{width:20px;height:20px}.providerrow{gap:6px}.mcpbadge{font-size:9px;padding:7px}.providerrow select{font-size:11px}.row{gap:6px}.avatar{width:27px;height:27px;flex-basis:27px}.bubble{padding:8px;font-size:11px}.box{padding:9px}}
+@media(max-width:300px){.headeractions .iconbtn{width:24px;height:24px;flex-basis:24px;padding:4px}.brand{font-size:18px}.modebtn{font-size:8px}.providerrow{flex-wrap:wrap}.providerrow select{min-width:110px}.bottom{gap:5px}.bottom .iconbtn{width:28px;height:28px;flex-basis:28px;padding:6px}.send{padding:7px 10px}}
+@media(max-height:580px){.app{gap:7px;padding-top:8px;padding-bottom:8px}.top{gap:7px}.brandrow{min-height:40px}.logo{height:42px;width:42px;flex-basis:42px}.modebtn{min-height:47px;height:47px;gap:3px}.modebtn svg{width:18px;height:18px}textarea{height:40px}.box{padding:8px}.bottom{margin-top:5px}}
 
 </style>
 </head>
@@ -1763,21 +1752,28 @@ textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color
   <div class='top'>
     <div class='brandrow'>
       <div class='logo'><svg viewBox='0 0 100 38' aria-hidden='true'><path fill='currentColor' d='M0.00,36.71 L1.06,37.76 L2.71,37.29 L13.06,29.18 L24.35,21.06 L33.88,15.65 L38.47,14.12 L41.18,14.00 L44.47,15.41 L47.18,18.00 L49.53,21.53 L55.29,32.24 L58.47,35.53 L60.71,36.47 L62.00,36.35 L64.12,34.82 L72.24,23.65 L74.12,21.76 L77.06,19.88 L78.94,19.29 L81.29,19.29 L89.41,21.29 L94.24,21.53 L98.24,20.35 L99.65,19.29 L99.88,18.35 L99.06,17.41 L95.65,18.12 L93.41,18.00 L92.00,17.41 L88.94,14.71 L84.71,8.71 L82.71,6.71 L80.35,5.53 L78.35,5.53 L76.12,6.59 L73.76,8.94 L67.53,19.29 L65.29,22.24 L63.18,23.65 L61.18,23.65 L59.53,22.71 L57.29,19.88 L52.71,7.76 L50.00,2.82 L47.06,0.47 L45.29,0.00 L42.82,0.12 L40.24,0.94 L36.47,3.06 L28.00,9.65 L1.06,34.94 Z'/></svg></div>
-      <div style='min-width:0'>
-        <div class='brand'>MAI-X</div>
-        <div class='model'>Active model: __DOCUMENT__</div>
-        <div class='model'>__DOC_LOCK_STATUS__</div>
-      </div>
+      <div class='brand'>MAI-X</div>
+      <div class='headeractions'>
+<button class='iconbtn home' onclick='newChat()' __WORK_DISABLED__ title='New chat' aria-label='New chat'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m3 11 9-8 9 8M6 10v11h4v-7h4v7h4V10'/></svg></button>
+<button class='iconbtn' onclick='scrollHistory()' title='Scroll to beginning of this chat' aria-label='Chat history'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/></svg></button>
+<button class='iconbtn' onclick="toggleArea('connectionInfo')" title='Connection status' aria-label='Connection status'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4'/></svg></button>
+<button class='iconbtn' onclick="toggleArea('settingsArea')" title='Settings' aria-label='Settings'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='3'/><path d='M10 2h4l1 3 3 1 3-1 2 4-2 3v3l1 3-3 3-3-1-2 2h-4l-1-3-3-1-3 1-2-4 2-3V9L2 6l3-3 3 1z'/></svg></button>
+</div>
     </div>
 
     <div class='providerrow'>
-      <select onchange='setProvider(this.value)'>
+      <select aria-label='AI provider' onchange='setProvider(this.value)' __WORK_DISABLED__>
         <option value='copilot' __COPILOT_SELECTED__>GitHub Copilot</option>
         <option value='codex' __CODEX_SELECTED__>ChatGPT (Codex)</option>
         <option value='claude' __CLAUDE_SELECTED__>Claude</option>
       </select>
 
-      <button class='small' onclick='newChat()'>New chat</button>
+      <button class='mcpbadge __MCP_CLASS__' onclick='startMcp()' __WORK_DISABLED__ title='Connect to current Rhino document'><span class='dot'></span>__MCP_TEXT__</button>
+    </div>
+    <div id='connectionInfo' class='detailsbox' hidden>
+      <div class='model'>Active model: __DOCUMENT__</div>
+      <div class='model'>__DOC_LOCK_STATUS__</div>
+      <div class='model __PROVIDER_CLASS__'>__PROVIDER_TEXT__</div>
     </div>
 
     <div class='workflowrow'>
@@ -1787,25 +1783,29 @@ textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color
       <button type='button' class='modebtn __WORK_ANALYZE__' __WORK_DISABLED__ onclick="setWorkflow('analyze')" title='Inspect without a repair pass"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='10' cy='10' r='7'/><path d='m15 15 6 6'/></svg><span>Analyze</span></button>
       <button type='button' class='modebtn __WORK_IMAGE__' __WORK_DISABLED__ onclick="setWorkflow('image')" title='Model from an image"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8' cy='8' r='2'/><path d='m3 17 6-6 5 5 3-3 4 4'/></svg><span>Image</span></button>
     </div>
+    <div id='settingsArea' class='detailsbox' hidden>
     <div class='moderow'>
       <span class='modelabel'>Modeling</span>
-      <select onchange='setMode(this.value)'>
+      <select onchange='setMode(this.value)' __WORK_DISABLED__ aria-label='Modeling quality'>
         <option value='fast' __FAST_SELECTED__>Fast</option>
         <option value='pro' __PRO_SELECTED__>Pro Modeling</option>
       </select>
     </div>
 
     <div class='status'>
-      <span class='pill __MCP_CLASS__'>__MCP_TEXT__</span>
       <span class='pill __PROVIDER_CLASS__'>__PROVIDER_TEXT__</span>
-      <button class='small' onclick='startMcp()'>Connect MCP</button>
+      <button class='small' onclick='startMcp()' __WORK_DISABLED__>Connect MCP</button>
+      <button class='small' onclick='newChat()' __WORK_DISABLED__>New chat</button>
+    </div>
     </div>
   </div>
 
   <div id='chat' class='chat'>__MESSAGES__</div>
 
-  <div class='selection'>
-    <div class='selhead'><span>ACTIVE SELECTION</span>
+  <div class='contextrow'>
+    __ATTACHMENTS__
+    <div class='selection' id='selectionArea'>
+    <div class='selhead'><button class='selectiontoggle' onclick='toggleSelection()' title='Show selected geometry and edit options'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 2 22 7.5v9L12 22 2 16.5v-9L12 2Zm0 20V12M2 7.5 12 12l10-4.5'/></svg><span>Selection</span></button>
       <select id='editMode' onchange='setEditMode(this.value)' __EDIT_DISABLED__>
         <option value='auto' __EDIT_AUTO__>Auto</option>
         <option value='modify' __EDIT_MODIFY__>Modify</option>
@@ -1814,17 +1814,18 @@ textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color
       </select>
     </div>
     <div id='selectionInfo'>__SELECTION_INFO__</div>
+    </div>
+    <button class='iconbtn plus' onclick='attachImage()' __WORK_DISABLED__ title='Attach reference image' aria-label='Attach reference image'>+</button>
   </div>
-
-  __ATTACHMENTS__
 
   <div class='composer'>
     <div class='box'>
-      <textarea id='p' __WORK_DISABLED__ placeholder='__PLACEHOLDER__'>__DRAFT__</textarea>
+      <div class='inputrow'><span class='spark'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z'/></svg></span><textarea id='p' __WORK_DISABLED__ placeholder='__PLACEHOLDER__'>__DRAFT__</textarea></div>
       <div class='bottom'>
-        <button class='attach' onclick='attachImage()'>＋ Image</button>
-        <span class='hint'>Enter to send · Shift+Enter for new line</span>
-        <button class='send' __SEND_DISABLED__ onclick='sendMessage()'>__SEND_TEXT__</button>
+        <button class='iconbtn' onclick='attachImage()' __WORK_DISABLED__ title='Attach reference image' aria-label='Attach reference image'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m8 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9'/></svg></button>
+        <button class='iconbtn' onclick='attachImage()' __WORK_DISABLED__ title='Choose image' aria-label='Choose image'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8' cy='8' r='2'/><path d='m3 17 6-6 5 5 3-3 4 4'/></svg></button>
+        <button class='iconbtn' onclick='toggleSelection()' title='Selection details' aria-label='Selection details'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 2 22 7.5v9L12 22 2 16.5v-9L12 2Zm0 20V12M2 7.5 12 12l10-4.5'/></svg></button>
+        <button class='send' __SEND_DISABLED__ onclick='sendMessage()'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2'/></svg><span>__SEND_TEXT__</span></button>
       </div>
     </div>
   </div>
@@ -1832,6 +1833,9 @@ textarea{font-size:12px;height:66px;color:var(--ink)}textarea::placeholder{color
 
 <script>
 function nav(url){var p=document.getElementById('p');window.location.href=url+(url.indexOf('?')>=0?'&':'?')+'draft='+encodeURIComponent(p?p.value:'');}
+function toggleArea(id){var e=document.getElementById(id);if(e)e.hidden=!e.hidden;}
+function scrollHistory(){var e=document.getElementById('chat');if(e)e.scrollTop=0;}
+function toggleSelection(){var e=document.getElementById('selectionArea');if(e)e.classList.toggle('expanded');}
 function setWorkflow(v){nav('rhinoai://workflow?value='+encodeURIComponent(v));}
 function setProvider(v){nav('rhinoai://provider?value='+encodeURIComponent(v));}
 function setMode(v){nav('rhinoai://mode?value='+encodeURIComponent(v));}
@@ -1874,7 +1878,7 @@ window.addEventListener('load',function(){
                 .Replace("__WORKFLOW__", _workflowMode)
                 .Replace("__WORK_DISABLED__", _busy ? "disabled" : "")
                 .Replace("__DRAFT__", Escape(_draft))
-                .Replace("__PLACEHOLDER__", _workflowMode switch { "organize" => "Tell MAI-X how to organize your model...", "edit" => "Select objects and describe the change...", "analyze" => "What should MAI-X inspect?", "image" => "Attach an image and describe the model...", _ => "What would you like to create?" })
+                .Replace("__PLACEHOLDER__", _workflowMode switch { "organize" => "Tell MAI-X how to organize your model...", "edit" => "Select objects and describe the change...", "analyze" => "What should MAI-X inspect?", "image" => "Attach an image and describe the model...", _ => "Ask anything in MAI-X..." })
                 .Replace("__DOCUMENT__", Escape(documentName))
                 .Replace("__DOC_LOCK_STATUS__", Escape(documentStatus))
                 .Replace("__COPILOT_SELECTED__", _provider == "copilot" ? "selected" : "")
@@ -1883,7 +1887,7 @@ window.addEventListener('load',function(){
                 .Replace("__FAST_SELECTED__", _modelingMode == "fast" ? "selected" : "")
                 .Replace("__PRO_SELECTED__", _modelingMode == "pro" ? "selected" : "")
                 .Replace("__MCP_CLASS__", displayedPort > 0 ? "on" : "off")
-                .Replace("__MCP_TEXT__", displayedPort > 0 ? "Document MCP ready" : "Connect MCP")
+                .Replace("__MCP_TEXT__", displayedPort > 0 ? "MCP Connected" : "Connect MCP")
                 .Replace("__PROVIDER_CLASS__", providerStateClass)
                 .Replace("__PROVIDER_TEXT__", Escape(providerStateText))
                 .Replace("__MESSAGES__", BuildMessagesHtml())
