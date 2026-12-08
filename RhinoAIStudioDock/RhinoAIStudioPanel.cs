@@ -50,7 +50,7 @@ namespace RhinoAIStudioDock
         }
         private async void AttachReference()
         {
-            var dialog = new OpenFileDialog { MultiSelect=false, Title="Attach approved reference image" };
+            var dialog = new Eto.Forms.OpenFileDialog { MultiSelect=false, Title="Attach approved reference image" };
             dialog.Filters.Add(new FileFilter("Images",".png",".jpg",".jpeg"));
             if(dialog.ShowDialog(RhinoEtoApp.MainWindow)!=DialogResult.Ok) return;
             string file=dialog.Filenames.FirstOrDefault();
