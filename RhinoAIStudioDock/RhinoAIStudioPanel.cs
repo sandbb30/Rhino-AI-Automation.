@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using Eto.Forms;
 using Rhino;
 using Rhino.Geometry;
-using Rhino.DocObjects;
+using ObjectAttributes = Rhino.DocObjects.ObjectAttributes;
 using Rhino.UI;
 
 namespace RhinoAIStudioDock
@@ -31,11 +31,13 @@ namespace RhinoAIStudioDock
         private bool _busy;
         private sealed class Plan
         {
+            public Plan() { }
             public string summary { get; set; } = "";
             public List<Step> operations { get; set; } = new();
         }
         private sealed class Step
         {
+            public Step() { }
             public string type { get; set; } = "";
             public double[] origin { get; set; }
             public double[] size { get; set; }
