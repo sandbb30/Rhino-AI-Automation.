@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
 using Rhino.PlugIns;
 
-[assembly: Guid("8C6F0730-4A03-4E12-8D51-3B5FE5AF9206")]
+[assembly: Guid("9BDBF7C2-D0BD-4A38-9DCF-A4B73D1BE4ED")]
 [assembly: PlugInDescription(DescriptionType.Organization, "Sandy")]

@@ -1,10 +1,10 @@
-name: Build MAI-X
+name: Build MAI-X V3
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - mai-x-v1
+      - mai-x-v3-script
 
 jobs:
   build:
@@ -28,5 +28,5 @@ jobs:
       - name: Upload RHP
         uses: actions/upload-artifact@v4
         with:
-          name: MAIX
-          path: RhinoAIStudioDock/bin/Release/net8.0/MAIX.rhp
+          name: MAIXV3
+          path: RhinoAIStudioDock/bin/Release/net8.0/MAIXV3.rhp
