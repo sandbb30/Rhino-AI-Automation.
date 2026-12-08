@@ -230,7 +230,7 @@ namespace RhinoAIStudioDock
             {
                 if(obj==null || obj.Geometry==null) continue;
                 if(result.Count>=10000) throw new InvalidOperationException("This prototype limits document checks to 10,000 objects. Use a smaller test file.");
-                result[obj.Id]=obj.Attributes.DataCRC(obj.Geometry.DataCRC(0));
+                result[obj.Id]=unchecked((uint)HashCode.Combine(obj.Geometry.DataCRC(0),obj.Attributes.Name,obj.Attributes.LayerIndex,obj.Attributes.MaterialIndex,obj.Attributes.ObjectColor));
             }
             return result;
         }
@@ -242,7 +242,7 @@ namespace RhinoAIStudioDock
             var changed=now.Keys.Where(id=>before.TryGetValue(id,out var crc)&&crc!=now[id]).ToList();
             var ids=all?now.Keys.ToList():added.Concat(changed).Distinct().ToList();
             var sb=new StringBuilder();
-            sb.AppendLine("Native inspection: "+now.Count+" total objects; "+added.Count+" added; "+changed.Count+" changed (geometry/attributes); "+removed.Count+" removed.");
+            sb.AppendLine("Native inspection: "+now.Count+" total objects; "+added.Count+" added; "+changed.Count+" changed (geometry or tracked attributes); "+removed.Count+" removed.");
             int valid=0,invalid=0;
             foreach(var id in ids)
             {
@@ -790,7 +790,7 @@ Return one complete Python code block, fenced with triple backticks and python, 
         private string AskProvider(string provider,string prompt,List<string> images)
         {
             var exe=FindExecutable(provider);
-            if(string.IsNullOrWhiteSpace(exe)) throw new InvalidOperationException(ProviderDisplayName(provider)+" CLI not found. Install/sign in using your approved provider.");
+            if(string.IsNullOrWhiteSpace(exe) || !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException(ProviderDisplayName(provider)+" native CLI executable not found. This prototype requires an approved .exe launcher; command-shell wrappers are not supported.");
             // Never execute model output through the provider. Only collect response text.
             string workspace=Path.Combine(Path.GetTempPath(),"maix_v3_"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(workspace);
