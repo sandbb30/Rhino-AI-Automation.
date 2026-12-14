@@ -1304,7 +1304,7 @@ namespace RhinoAIStudioDock
 
             if (string.IsNullOrWhiteSpace(claude))
                 throw new Exception(
-                    "Claude is not configured in the dock yet. Install Claude Code and sign in first."
+                    "Claude executable not found in the CLI or VS Code extension folders. Sign-in was not checked."
                 );
 
             string router = FindRhinoMcpRouter();
@@ -1393,6 +1393,50 @@ namespace RhinoAIStudioDock
             return File.Exists(path) ? path : null;
         }
 
+        // VS Code updates put Claude in a new versioned directory. Resolve on demand
+        // so the dock works when Rhino starts normally, without changing PATH.
+        private static string FindClaudeInVSCode(string home)
+        {
+            if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(home))
+                return null;
+
+            string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                .ToString().ToLowerInvariant();
+            const string prefix = "anthropic.claude-code-";
+            string suffix = "-win32-" + arch;
+            foreach (string editor in new[] { ".vscode", ".vscode-insiders" })
+            {
+                try
+                {
+                    string root = Path.Combine(home, editor, "extensions");
+                    if (!Directory.Exists(root)) continue;
+
+                    Version best = null;
+                    string selected = null;
+                    foreach (string folder in Directory.GetDirectories(root, prefix + "*" + suffix))
+                    {
+                        string name = Path.GetFileName(folder);
+                        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                            !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ||
+                            name.Length <= prefix.Length + suffix.Length) continue;
+                        string number = name.Substring(prefix.Length,
+                            name.Length - prefix.Length - suffix.Length);
+                        if (!Version.TryParse(number, out Version version) ||
+                            (best != null && version.CompareTo(best) <= 0)) continue;
+
+                        string candidate = Path.Combine(folder, "resources", "native-binary", "claude.exe");
+                        if (!File.Exists(candidate)) continue;
+                        best = version;
+                        selected = candidate;
+                    }
+                    if (selected != null) return selected;
+                }
+                catch (UnauthorizedAccessException) { }
+                catch (IOException) { }
+            }
+            return null;
+        }
+
         private static string FindExecutable(string baseName)
         {
             string[] names =
@@ -1467,8 +1511,11 @@ namespace RhinoAIStudioDock
                 )
             };
 
-            return candidates.FirstOrDefault(p => File.Exists(p) &&
+            string installed = candidates.FirstOrDefault(p => File.Exists(p) &&
                 (baseName == "copilot" || !Path.GetFileName(p).Equals("copilot.exe", StringComparison.OrdinalIgnoreCase)));
+            if (installed == null && baseName.Equals("claude", StringComparison.OrdinalIgnoreCase))
+                return FindClaudeInVSCode(home);
+            return installed;
         }
 
         private static (int exitCode, string output, string error) RunProcess(
@@ -1662,6 +1709,9 @@ namespace RhinoAIStudioDock
             string providerStateText = providerReady
                 ? ProviderDisplayName(_provider) + " ready"
                 : ProviderDisplayName(_provider) + " setup needed";
+
+            if (_provider == "claude")
+                providerStateText = providerReady ? "Claude detected" : "Claude not found";
 
             string html = """
 <!doctype html>
