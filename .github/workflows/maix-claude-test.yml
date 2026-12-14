@@ -1,0 +1,28 @@
+name: MAI-X Rhino 8 detection test
+on:
+  push:
+    branches: ['build/maix-claude-detection-635f933']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build RhinoAIStudioDock/RhinoAIStudioDock.csproj -c Release -o out
+      - shell: pwsh
+        run: |
+          $file = (Resolve-Path out/MAIX.rhp).Path
+          [Reflection.AssemblyName]::GetAssemblyName($file).FullName
+          Get-FileHash $file
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAIX-Claude-Detection
+          path: out/MAIX.rhp
+          if-no-files-found: error
