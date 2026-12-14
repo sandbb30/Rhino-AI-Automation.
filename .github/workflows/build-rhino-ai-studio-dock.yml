@@ -4,10 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - mai-x-v1
+      - maix-rhino8-d2eb3d11
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
 
     steps:
@@ -25,8 +29,15 @@ jobs:
       - name: Build
         run: dotnet build RhinoAIStudioDock/RhinoAIStudioDock.csproj -c Release --no-restore
 
+      - name: Check plugin output
+        run: |
+          cd RhinoAIStudioDock/bin/Release/net8.0
+          test -s MAIX.rhp
+          file MAIX.rhp
+          sha256sum MAIX.rhp
       - name: Upload RHP
         uses: actions/upload-artifact@v4
         with:
-          name: MAIX
+          if-no-files-found: error
+          name: MAIX-Rhino8-d2eb3d11
           path: RhinoAIStudioDock/bin/Release/net8.0/MAIX.rhp
