@@ -672,7 +672,7 @@ namespace RhinoAIStudioDock
                 var doc = RhinoDoc.ActiveDoc;
                 if (doc == null) throw new InvalidOperationException("No active Rhino document.");
                 uint serial = doc.RuntimeSerialNumber;
-                if (_provider == "copilot" || _provider == "codex")
+                if (_provider == "copilot" || _provider == "codex" || _provider == "claude")
                 {
                     if (GetDocumentPort(doc) <= 0) StartMcp(false);
                     doc = RhinoDoc.ActiveDoc;
@@ -728,7 +728,7 @@ namespace RhinoAIStudioDock
             scopedMessage += "\n\nTARGET DOCUMENT: " + _targetDocName +
                 "; Rhino process ID: " + Environment.ProcessId + "; document serial: " + _targetDocSerial +
                 ". Work only in the originating file. Never open, close, switch or spawn documents or instances. " +
-                ((_provider == "copilot" || _provider == "codex") ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
+                ((_provider == "copilot" || _provider == "codex" || _provider == "claude") ? "Use only the session's direct rhino_locked MCP server. Never use any other Rhino server or router. If unavailable, stop." : "Do not use other Rhino instances.");
             _lockedSelectionHtml = selection.Html;
             _busy = true;
             _draft = "";
@@ -750,7 +750,7 @@ namespace RhinoAIStudioDock
             Render();
 
             string providerForTurn = _provider;
-            _workingStage = UseProWorkflow() && (providerForTurn == "copilot" || providerForTurn == "codex")
+            _workingStage = UseProWorkflow()
                 ? "Analysing..."
                 : "Working...";
             Render();
@@ -835,7 +835,13 @@ namespace RhinoAIStudioDock
             }
 
             if (provider == "claude")
-                return RunClaude(userMessage, attachments);
+            {
+                string claude = RequireExecutable("claude");
+                if (UseProWorkflow())
+                    return RunProWorkflow(userMessage, attachments,
+                        (prompt, images) => ExecuteClaude(claude, prompt, images));
+                return ExecuteClaude(claude, BuildPrompt(userMessage, attachments), attachments);
+            }
 
             throw new Exception("Unknown AI provider.");
         }
@@ -847,7 +853,7 @@ namespace RhinoAIStudioDock
             sb.AppendLine("You are MAI-X, connected directly to Rhino 8.");
             sb.AppendLine();
             sb.AppendLine("Rhino is already running and an active document is open.");
-            sb.AppendLine("Use the designated Rhino MCP server (rhino_locked for Copilot and Codex; rhino for Claude).");
+            sb.AppendLine("Use only the rhino_locked Rhino MCP server.");
             sb.AppendLine();
             sb.AppendLine("For modelling, editing, inspection, layers, transforms, Grasshopper,");
             sb.AppendLine("view capture, geometry analysis, selections, or other Rhino operations:");
@@ -1238,7 +1244,9 @@ namespace RhinoAIStudioDock
             if (string.IsNullOrWhiteSpace(executable))
                 throw new InvalidOperationException(name == "codex"
                     ? "Codex not found. Install the approved OpenAI VS Code extension and sign in with ChatGPT."
-                    : "GitHub Copilot CLI not found.");
+                    : name == "claude"
+                        ? "Claude Code not found. Install the Claude Code VS Code extension and sign in once in VS Code."
+                        : "GitHub Copilot CLI not found.");
             return executable;
         }
 
@@ -1298,54 +1306,37 @@ namespace RhinoAIStudioDock
             }
         }
 
-        private string RunClaude(string userMessage, List<string> attachments)
+        private string ExecuteClaude(string claude, string prompt, List<string> attachments)
         {
-            string claude = FindExecutable("claude");
+            VerifyTargetDocument();
 
-            if (string.IsNullOrWhiteSpace(claude))
-                throw new Exception(
-                    "Claude is not configured in the dock yet. Install Claude Code and sign in first."
-                );
-
-            string router = FindRhinoMcpRouter();
-
-            if (string.IsNullOrWhiteSpace(router))
-                throw new Exception("Rhino MCP router not found.");
-
+            // Same pinned, document-owned listener that Copilot and Codex use.
             string configPath = Path.Combine(
                 Path.GetTempPath(),
-                "rhino_ai_studio_claude_mcp_" + Guid.NewGuid().ToString("N") + ".json"
-            );
+                "rhino_ai_studio_claude_mcp_" + Guid.NewGuid().ToString("N") + ".json");
 
-            string escapedRouter = router
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"");
+            string config = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                mcpServers = new Dictionary<string, object>
+                {
+                    ["rhino_locked"] = new
+                    {
+                        type = "http",
+                        url = "http://localhost:" + _targetPort + "/"
+                    }
+                }
+            });
+            File.WriteAllText(configPath, config, new UTF8Encoding(false));
 
-            string config =
-                "{\n" +
-                "  \"mcpServers\": {\n" +
-                "    \"rhino\": {\n" +
-                "      \"command\": \"" + escapedRouter + "\",\n" +
-                "      \"args\": []\n" +
-                "    }\n" +
-                "  }\n" +
-                "}";
-
-            File.WriteAllText(configPath, config);
-
-            string prompt = BuildPrompt(userMessage, attachments);
-
+            // Prompt goes through stdin: long multi-line prompts break as a
+            // Windows command-line argument (especially via claude.cmd).
             var args = new List<string>
             {
                 "-p",
-                prompt,
-                "--mcp-config",
-                configPath,
-                "--allowedTools",
-                "mcp__rhino",
-                "Read",
-                "--output-format",
-                "text"
+                "--mcp-config", configPath,
+                "--strict-mcp-config",
+                "--output-format", "text",
+                "--allowedTools", "mcp__rhino_locked", "Read"
             };
 
             foreach (string folder in attachments
@@ -1357,40 +1348,33 @@ namespace RhinoAIStudioDock
                 args.Add(folder);
             }
 
+            string scopedPrompt = "Use only the rhino_locked MCP server for this Rhino task. " +
+                "Do not use shell commands to control Rhino, launch or switch Rhino documents, " +
+                "or use other MCP servers. If rhino_locked is unavailable, stop and report the issue. " +
+                "To view a reference image, open its file path with the Read tool.\n\n" + prompt;
+
+            // Rhino geometry tools can be slow; give MCP calls 5 minutes.
+            var env = new Dictionary<string, string>
+            {
+                ["MCP_TOOL_TIMEOUT"] = "300000",
+                ["MCP_TIMEOUT"] = "60000"
+            };
+
             try
             {
-                var result = RunProcess(claude, args);
+                var result = RunProcess(claude, args, scopedPrompt, env);
 
                 if (result.exitCode != 0)
-                    throw new Exception(
-                        string.IsNullOrWhiteSpace(result.error) ? result.output : result.error
-                    );
+                    throw new InvalidOperationException(
+                        "Claude Code failed (exit " + result.exitCode + "). " +
+                        (string.IsNullOrWhiteSpace(result.error) ? result.output : result.error));
 
                 return (result.output ?? "").Trim();
             }
             finally
             {
-                try
-                {
-                    if (File.Exists(configPath))
-                        File.Delete(configPath);
-                }
-                catch { }
+                try { if (File.Exists(configPath)) File.Delete(configPath); } catch { }
             }
-        }
-
-        private static string FindRhinoMcpRouter()
-        {
-            string path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "McNeel",
-                "Rhinoceros",
-                "ai",
-                "bin",
-                "rhino-mcp-router.exe"
-            );
-
-            return File.Exists(path) ? path : null;
         }
 
         private static string FindExecutable(string baseName)
@@ -1452,6 +1436,30 @@ namespace RhinoAIStudioDock
                 }
             }
 
+            // The Claude Code VS Code extension ships its own claude.exe.
+            if (baseName.Equals("claude", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string root in new[] {
+                    Path.Combine(home, ".vscode", "extensions"),
+                    Path.Combine(home, ".vscode-insiders", "extensions") })
+                {
+                    try
+                    {
+                        if (!Directory.Exists(root)) continue;
+                        var dirs = Directory.GetDirectories(root, "anthropic.claude-code-*")
+                            .OrderByDescending(d => Directory.GetLastWriteTimeUtc(d));
+                        foreach (string dir in dirs)
+                        {
+                            string bundled = Directory.EnumerateFiles(dir, "claude.exe",
+                                SearchOption.AllDirectories).FirstOrDefault();
+                            if (!string.IsNullOrWhiteSpace(bundled)) return bundled;
+                        }
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+
             string[] candidates =
             {
                 Path.Combine(appData, "npm", baseName + ".cmd"),
@@ -1473,7 +1481,8 @@ namespace RhinoAIStudioDock
 
         private static (int exitCode, string output, string error) RunProcess(
             string executable,
-            List<string> arguments, string input = null)
+            List<string> arguments, string input = null,
+            Dictionary<string, string> environment = null)
         {
             bool isCmd =
                 executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
@@ -1498,6 +1507,10 @@ namespace RhinoAIStudioDock
             // Use UTF-8 without BOM for prompts, including Unicode dimensions and symbols.
             if (input != null)
                 psi.StandardInputEncoding = new UTF8Encoding(false, true);
+
+            if (environment != null)
+                foreach (var pair in environment)
+                    psi.Environment[pair.Key] = pair.Value;
 
             if (isCmd)
             {
